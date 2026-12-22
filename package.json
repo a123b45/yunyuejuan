@@ -1,0 +1,16 @@
+{
+  "name": "yunyuejuan",
+  "version": "1.0.0",
+  "description": "云阅卷平台：制卷、阅卷、报表、错题全流程",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
