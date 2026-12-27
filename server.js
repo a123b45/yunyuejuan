@@ -5,11 +5,11 @@ const { load, save, reset, uid, nowText } = require("./lib/store");
 
 const app = express();
 const docs = require("./lib/documents");
-docs.install(app, requireAuth);
 const PORT = process.env.PORT || 3080;
 const sessions = new Map();
 
 app.use(express.json({ limit: "8mb" }));
+docs.install(app, requireAuth);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -610,7 +610,9 @@ app.get("/api/sheets", requireAuth, (req, res) => {
   if (req.query.examId) list = list.filter((s) => s.examId === req.query.examId);
   if (req.query.subjectId) list = list.filter((s) => s.subjectId === req.query.subjectId);
   const data = list.map((s) => ({
-    ...s, pages: docs.pages(s.background), sourcePages: docs.pages(s.source),
+    ...s,
+    draft:s.draft && {...s.draft,pages:docs.pages(s.draft.background),proofPages:docs.pages(s.draft.proof),sourcePages:docs.pages(s.draft.source)},
+    pages: docs.pages(s.background), proofPages: docs.pages(s.proof), sourcePages: docs.pages(s.source),
     locked: db.papers.some(p => p.scan && p.examId === s.examId && p.subjectId === s.subjectId),
     examName: (db.exams.find((e) => e.id === s.examId) || {}).name || "",
     subjectName: subjectName(db, s.subjectId),
@@ -654,16 +656,25 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const sheet = db.sheets.find((s) => s.id === req.params.id);
   if (!sheet) return res.json({ ok: false, message: "答题卡不存在" });
   const b = req.body || {};
-  if ((b.revision || 0) !== (sheet.revision || 0))
+  if ((b.revision || 0) !== (sheet.revision || 0) || (b.draftVersion||0)!==(sheet.draftVersion||0))
     return res.json({ ok: false, message: "答题卡已更新，请刷新后重试" });
   const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
   if (linked.some(p => p.scan))
     return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
-  ["background", "source", "name", "smartTemplate", "secretLine", "paperSize", "layout", "isPublic", "questions"].forEach((k) => {
-    if (b[k] !== undefined) sheet[k] = b[k];
-  });
+  const fields = ["background","proof","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions"];
+  const changes = Object.fromEntries(fields.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
+  if (b.saveDraft===true) {
+    const problem = docs.validate(structuredClone({...sheet,...changes}),true);
+    if (problem) return res.json({ok:false,message:problem});
+    sheet.draft=changes;
+    sheet.draftVersion=(sheet.draftVersion || 0)+1;
+    save(db);
+    return res.json({ok:true,data:{draftVersion:sheet.draftVersion}});
+  }
+  Object.assign(sheet,changes);
+  delete sheet.draft;
   const problem = docs.validate(sheet);
-  if (problem) return res.json({ ok:false, message:problem });
+  if (problem) return res.json({ok:false,message:problem});
   if (linked.some(p => sheet.questions.some(q => p.subjectiveScores?.[q.id] > q.score)))
     return res.json({ok:false,message:"题目满分不能低于已评得分"});
   sheet.revision = (sheet.revision || 0) + 1;

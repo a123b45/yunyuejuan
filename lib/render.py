@@ -6,7 +6,21 @@ import pymupdf
 
 target = Path(sys.argv[1])
 pages = []
-with pymupdf.open(stream=sys.stdin.buffer.read(), filetype="pdf") as doc:
+data = sys.stdin.buffer.read()
+engine = kind = None
+pdf = target / "original.pdf"
+if len(sys.argv) > 2:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from word_import import prepare
+    try:
+        previous = Path(sys.argv[3]) if len(sys.argv)>3 else None
+        engine, kind = prepare(target, data, previous)
+    except ValueError as error:
+        print(json.dumps({"message": str(error)}))
+        sys.exit(0)
+else:
+    pdf.write_bytes(data)
+with pymupdf.open(pdf, filetype="pdf") as doc:
     if doc.needs_pass or not 1 <= len(doc) <= 40:
         sys.exit(2)
     for i, page in enumerate(doc):
@@ -14,7 +28,7 @@ with pymupdf.open(stream=sys.stdin.buffer.read(), filetype="pdf") as doc:
         if not 0.25 <= rect.width / rect.height <= 4:
             sys.exit(2)
         image = page.get_pixmap(matrix=pymupdf.Matrix(2000 / max(rect.width, rect.height), 2000 / max(rect.width, rect.height)))
-        image.save(str(target / f"{i}.jpg"), jpg_quality=92)
+        image.save(str(target / f"{i}.png"))
         lines = []
         for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]:
             for line in block.get("lines", []):
@@ -28,6 +42,6 @@ with pymupdf.open(stream=sys.stdin.buffer.read(), filetype="pdf") as doc:
             if rect.width * .11 < r.width < rect.width * .99 and r.height > rect.height * .035 and rect.contains(r):
                 boxes.append([r.x0 / rect.width, r.y0 / rect.height, r.width / rect.width, r.height / rect.height])
         mm = f"{rect.width * 25.4 / 72:.2f}mm {rect.height * 25.4 / 72:.2f}mm"
-        pages.append(dict(mm=mm, width=image.width, height=image.height, lines=lines[:1500], boxes=boxes[:1000]))
-(target / "pages.json").write_text(json.dumps([dict(width=p["width"], height=p["height"], mm=p["mm"]) for p in pages]))
+        pages.append(dict(engine=engine, kind=kind, mm=mm, width=image.width, height=image.height, lines=lines[:1500], boxes=boxes[:1000]))
+(target / "pages.json").write_text(json.dumps([{k:p[k] for k in ("engine", "kind", "width", "height", "mm")} for p in pages]))
 print(json.dumps(pages))

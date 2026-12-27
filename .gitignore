@@ -9,3 +9,6 @@ data/documents/
 *.bundle
 *.patch
 *.docx
+data/word-engine.json
+*.doc
+__pycache__/

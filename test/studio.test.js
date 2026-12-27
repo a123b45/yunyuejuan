@@ -6,7 +6,7 @@ const path = require("node:path");
 const { once } = require("node:events");
 const { spawn, execFileSync } = require("node:child_process");
 globalThis.crypto ||= require("node:crypto").webcrypto;
-const {detect,arrange} = require("../public/js/studio");
+const {detect,arrange,refit} = require("../public/js/studio");
 
 test("试卷题型、分值、自动分页",()=>{
   const questions=detect([{lines:[["一、单选题（每题3分）"],["1. 题干"],["二、多选题"],["2、（4分）"],["三、填空题"],["第3题（5分）"]]}],false);
@@ -42,20 +42,45 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
     "p.insert_text((50,110),'1. (5分)',fontname='china-s')","sys.stdout.buffer.write(doc.tobytes())"
   ].join("\n")]);
   const doc=await call("documents","POST",pdf);
+  async function download(s,name) {
+    const response=await fetch(base+"sheet-pdf",{method:"POST",headers:{cookie,"Content-Type":"application/json"},body:JSON.stringify(s)});
+    assert.equal(response.status,200,response.ok?"":await response.text());
+    const file=path.join(dir,name+".pdf");
+    fs.writeFileSync(file,Buffer.from(await response.arrayBuffer()));
+    const inspect=execFileSync(process.env.YYJ_PYTHON||"python",["-I","-c",
+      "import sys,json,pymupdf as m;d=m.open(sys.argv[1]);print(json.dumps([[round(p.rect.width*25.4/72),round(p.rect.height*25.4/72),p.get_text()]for p in d]))",file]);
+    if(process.env.YYJ_TEST_OUTPUT) fs.copyFileSync(file,path.join(process.env.YYJ_TEST_OUTPUT,name+".pdf"));
+    return JSON.parse(inspect);
+  }
   const q=detect(doc.pages,true)[0];
   assert.ok(q.region && q.region.w>.5);
   const sheet=(await call("sheets"))[0];
   const obj={...q,id:"q_test",no:2,type:"客观题",qType:"多选题",answer:"AC",score:3};
   const route="sheets/"+sheet.id;
   const body={background:doc.id,questions:[q,obj]};
+  const blank={name:"数学试卷",paperSize:"A4",layout:"两栏",questions:[q,obj]};
+  const output=await download(blank,"blank");
+  assert.deepEqual(output[0].slice(0,2),[210,297]);
+  assert.match(output[0][2],/数学试卷/);
+  assert.ok(!output[0][2].includes("AC"));
+  const resized=await download({...blank,...body,paperSize:"8开",originalSize:false,landscape:true},"fit");
+  assert.deepEqual(resized[0].slice(0,2),[390,270]);
+  assert.deepEqual((await download({...blank,...body},"native"))[0].slice(0,2),[210,297]);
+  await call("documents","POST",Buffer.from("bad"),false);
   await call(route,"PUT",{...body,questions:[q,q]},false);
   await call(route,"PUT",{...body,questions:[{...q,region:{...q.region,page:2}}]},false);
+  const saved=await call(route,"PUT",{...blank,...body,saveDraft:true,questions:[{...obj,answer:"",region:null}]});
+  const restored=(await call("sheets"))[0];
+  assert.equal(restored.draft.pages.length,1);
+  assert.equal(restored.draft.questions[0].answer,"");
+  assert.equal(restored.revision,undefined);
+  body.draftVersion=saved.draftVersion;
   await call(route,"PUT",body);
   await call(route,"PUT",body,false);
   assert.equal((await call("sheets"))[0].pages.length,1);
   const image=base+"documents/"+doc.id+"/0";
   assert.equal((await fetch(image)).status,401);
-  assert.equal((await fetch(image,{headers:{cookie}})).headers.get("content-type"),"image/jpeg");
+  assert.equal((await fetch(image,{headers:{cookie}})).headers.get("content-type"),"image/png");
   const paper=(await call("papers"))[0];
   const scan=doc.id;
   const result=await call("papers/"+paper.id+"/objective","PUT",{scan,revision:1,answers:{q_test:"c,a"}});
@@ -67,4 +92,33 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
   await call("marking/score","POST",{...grade,score:10},false);
   assert.equal((await call("marking/score","POST",grade)).totalScore,7);
   assert.ok((await call("marking/next?"+params)).done);
+  if (process.env.YYJ_TEST_DOCX) {
+    const res=await fetch(base+"documents",{method:"POST",headers:{cookie,"Content-Type":"application/octet-stream"},body:fs.readFileSync(process.env.YYJ_TEST_DOCX)});
+    const result=await res.json();
+    assert.equal(result.ok,true,result.message);
+    const word=result.data;
+    const fields=await (await fetch(base+"documents/"+word.id+"/fields",{headers:{cookie}})).json();
+    const edit=await call("documents/"+word.id+"/revise","POST",{edits:{[fields[0].key]:"测试答题卡"}});
+    const changed=await (await fetch(base+"documents/"+edit.id+"/fields",{headers:{cookie}})).json();
+    assert.equal(changed[0].text,"测试答题卡");
+    const revised=await download({...blank,questions:[],background:edit.id},"word-revised");
+    assert.equal(revised.length,edit.pages.length);
+    assert.match(revised[0][2],/测试答题卡/);
+    const original=await download({...blank,questions:[],background:word.id},"word");
+    const calibrated=await download({...blank,questions:[],background:edit.id,proof:word.id},"calibrated");
+    assert.deepEqual(calibrated,original);
+    console.log(word.pages[0].engine,fields.length,original.map(p=>p.slice(0,2)));
+  }
+});
+
+test("纸张改变分页，导入卡换纸再还原保持题区",()=>{
+  const questions=Array.from({length:14},()=>({type:"主观题",lines:6}));
+  assert.ok(arrange({questions,paperSize:"A4"}).length>arrange({questions,paperSize:"A3"}).length);
+  const sheet={background:"example",pages:[{mm:"420mm 297mm"}],paperSize:"A4"};
+  const before=arrange(sheet),after=arrange({...sheet,originalSize:false});
+  const list=[{region:{x:.3,y:.4,w:.3,h:.5,page:0}}];
+  refit(list,before,after);
+  assert.ok(list[0].region.h<.3);
+  refit(list,after,before);
+  assert.ok(Math.abs(list[0].region.h-.5)<1e-8);
 });

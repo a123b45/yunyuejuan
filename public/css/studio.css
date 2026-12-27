@@ -28,13 +28,13 @@
 .yy-page { container-type:inline-size; position:relative; background:white; color:#111; box-shadow:0 3px 12px #294a6a20; user-select:none; margin:auto; overflow:hidden }
 .yy-page>img { width:100%; height:100%; display:block }
 .yy-page:has(img) { touch-action:none; cursor:crosshair }
-.yy-page header { text-align:center; padding-top:3%; font-size:2.65cqw }
-.yy-page header small { display:block; margin-top:1.9%; font-size:1.65cqw }
+.yy-page header { text-align:center; padding-top:calc(10 * var(--mm)); font-size:calc(5.65 * var(--mm)) }
+.yy-page header small { display:block; margin-top:0; font-size:calc(3.5 * var(--mm)) }
 .yy-page aside { position:absolute; top:10%; height:80%; left:1%; border-right:1px dashed; writing-mode:vertical-rl; text-align:center; font-size:1.5cqw }
-.zone { position:absolute; font:1.53cqw/1.35 "Microsoft YaHei",sans-serif; overflow:hidden }
-.ink { background:white; padding:.5cqw .8cqw; border:1px solid #555; display:flex; flex-direction:column; cursor:pointer }
-.response { position:relative; flex:1; margin-top:.25cqw; overflow:hidden }
-.response span { display:inline-block; font-weight:600; font-family:monospace; margin-right:.6cqw }
+.zone { position:absolute; font:calc(3.35 * var(--mm))/1.35 "Microsoft YaHei",sans-serif; overflow:hidden }
+.ink { background:white; padding:calc(1.35 * var(--mm)); border:1px solid #555; display:flex; flex-direction:column; cursor:pointer }
+.response { position:relative; flex:1; margin-top:calc(.35 * var(--mm)); overflow:hidden }
+.response span { display:inline-block; font-weight:600; font-family:monospace; margin-right:calc(.7 * var(--mm)) }
 .response svg { display:block; position:absolute; inset:0 }
 .outline { border:1px dashed #1470ed; background:#006aff0d }
 .outline em { background:#1463cb; color:white; padding:0 3px; font-style:normal }
@@ -46,14 +46,16 @@
 #studio dialog img { display:block; width:100% }
 #review { display:grid; grid-template-columns:1fr 118px; gap:14px; margin:12px 0 }
 #review>div { max-height:55vh; overflow:auto }
-#yy-print { display:none }
 @media(max-width:850px){ .st-body{grid-template-columns:1fr} .st-side{height:auto;min-height:0} }
-@media print {
-  body>*:not(#yy-print){display:none!important}
-  html,body { padding:0!important; margin:0!important; background:white; height:auto }
-  #yy-print { display:block; print-color-adjust:exact; -webkit-print-color-adjust:exact }
-  #yy-print .ink { background-color:white!important }
-  #yy-print .yy-page { width:99.85%; box-shadow:none; break-after:page; break-inside:avoid }
-  #yy-print .yy-page:last-child { break-after:auto }
+#studio [hidden],#studio label[hidden] { display:none!important }
+#measure { color:#59718c; font-size:12px }
+#engine:not(:empty) { background:#f1f6ff; padding:8px; color:#365783; font-size:13px; border-radius:6px }
+#words label { display:flex; align-items:center; gap:12px; border-top:1px solid #ecf0f6; padding:8px }
+#words small { width:84px; color:#607792 }
+#words textarea { flex:1; border:1px solid #dae4f3; border-radius:6px; padding:7px; font-size:15px }
+#studio #applyText { color:white; background:#165dff }
+#studio button:disabled { opacity:.55 }
+#studio #word { color:#145ac7; background:#f3f7ff }
 
-}
+#desk.original-view .zone { display:none }
+#desk.original-view .yy-page { touch-action:auto; cursor:default }

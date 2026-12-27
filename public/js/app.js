@@ -445,7 +445,7 @@
     $.when(api("/api/sheets"), api("/api/exams"), ensureBoot()).then(function (sheetRes, examRes, boot) {
       var rows = sheetRes.data.map(function (s) {
         return "<tr><td>" + s.examName + "</td><td>" + s.subjectName + "</td><td>" + s.name + "</td><td>" + s.questionCount + "</td><td>" + s.totalScore + "</td><td>" + s.paperSize + "</td><td>" + s.layout + "</td><td>" +
-          '<a href="#/sheet/' + s.id + '">编辑 / 导入 PDF</a>　<a class="col-del btn-del" data-url="/api/sheets/' + s.id + '">删除</a></td></tr>';
+          '<a href="#/sheet/' + s.id + '">编辑 / 导入 Word 或 PDF</a>　<a class="col-del btn-del" data-url="/api/sheets/' + s.id + '">删除</a></td></tr>';
       }).join("");
       $("#app").html(layout("projects",
         '<ol class="breadcrumb"><li class="active">答题卡</li></ol>' +
@@ -457,7 +457,7 @@
           '<div class="form-group"><label>考试项目</label><select class="form-control" id="f-sh-exam">' + optionHtml(examRes.data, "id", "name", query.examId) + "</select></div>" +
           '<div class="form-group"><label>考试科目</label><select class="form-control" id="f-sh-sub">' + optionHtml(boot.subjects, "id", "name", query.subjectId) + "</select></div>" +
           '<div class="form-group"><label>试卷名称</label><input class="form-control" id="f-sh-name"></div>' +
-          '<div class="form-group"><label>纸张大小</label><select class="form-control" id="f-sh-size"><option>A4</option><option>A3</option><option>B4</option></select></div>' +
+          '<div class="form-group"><label>纸张大小</label><select class="form-control" id="f-sh-size"><option>A4</option><option>A3</option><option>B4</option><option>8开</option><option>16开</option><option>A5</option></select></div>' +
           '<div class="form-group"><label>题卡布局</label><select class="form-control" id="f-sh-layout"><option>两栏</option><option>三栏</option></select></div>' +
           '<div class="checkbox"><label><input type="checkbox" id="f-sh-secret" checked> 密封线</label></div>'
         )
@@ -749,7 +749,7 @@
       });
     });
     $(document).on("click.yyj", "#help-fab", function () {
-      alert("全流程：基础信息 → 创建考试 → 新建或导入 PDF 答题卡 → 保存题区 → 录入答卷 → 开启阅卷 → 阅卷给分 → 报表 / 错题");
+      alert("全流程：基础信息 → 创建考试 → 新建或导入 Word、PDF 答题卡 → 保存题区 → 录入答卷 → 开启阅卷 → 阅卷给分 → 报表 / 错题");
     });
   }
 
