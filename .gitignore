@@ -3,3 +3,9 @@ data/db.json
 .DS_Store
 *.log
 .env
+
+data/documents/
+*.pdf
+*.bundle
+*.patch
+*.docx

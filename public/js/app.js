@@ -58,6 +58,7 @@
     var items = [
       ["entrance", "导航页", "#/entrance"],
       ["projects", "首页", "#/projects"],
+      ["sheets", "答题卡", "#/sheets"],
       ["basic", "基础信息管理", "#/basic/grades"],
       ["logs", "操作日志", "#/logs"],
       ["teachers", "教师信息总台", "#/teachers"],
@@ -248,7 +249,7 @@
         var sheet = sheets.find(function (x) { return x.subjectId === s.subjectId; });
         var count = papers.filter(function (p) { return p.subjectId === s.subjectId; }).length;
         return "<tr><td>" + subName + "</td><td>" + (sheet ? sheet.name : "未创建") + "</td><td>" + count + "</td><td>" +
-          (sheet ? '<a href="#/sheet/' + sheet.id + '">编辑答题卡</a>' : '<a href="#/sheets?examId=' + exam.id + "&subjectId=" + s.subjectId + '">创建答题卡</a>') +
+          (sheet ? '<a href="#/sheet/' + sheet.id + '">编辑答题卡 / 录入答卷</a>' : '<a href="#/sheets?examId=' + exam.id + "&subjectId=" + s.subjectId + '">创建答题卡</a>') +
           '　<button class="btn btn-xs btn-pri btn-gen" data-sid="' + s.subjectId + '">生成答卷</button>' +
           '　<button class="btn btn-xs btn-pri btn-scan" data-sid="' + s.subjectId + '">模拟扫描</button>' +
           '　<a href="#/marking?examId=' + exam.id + "&subjectId=" + s.subjectId + '">去阅卷</a>' +
@@ -444,7 +445,7 @@
     $.when(api("/api/sheets"), api("/api/exams"), ensureBoot()).then(function (sheetRes, examRes, boot) {
       var rows = sheetRes.data.map(function (s) {
         return "<tr><td>" + s.examName + "</td><td>" + s.subjectName + "</td><td>" + s.name + "</td><td>" + s.questionCount + "</td><td>" + s.totalScore + "</td><td>" + s.paperSize + "</td><td>" + s.layout + "</td><td>" +
-          '<a href="#/sheet/' + s.id + '">编辑</a>　<a class="col-del btn-del" data-url="/api/sheets/' + s.id + '">删除</a></td></tr>';
+          '<a href="#/sheet/' + s.id + '">编辑 / 导入 PDF</a>　<a class="col-del btn-del" data-url="/api/sheets/' + s.id + '">删除</a></td></tr>';
       }).join("");
       $("#app").html(layout("projects",
         '<ol class="breadcrumb"><li class="active">答题卡</li></ol>' +
@@ -461,61 +462,25 @@
           '<div class="checkbox"><label><input type="checkbox" id="f-sh-secret" checked> 密封线</label></div>'
         )
       ));
+      function subjectOptions() {
+        var exam = examRes.data.find(function(e) { return e.id === $("#f-sh-exam").val(); });
+        var subjects = boot.subjects.filter(function(t) {
+          return exam && exam.subjects.some(function(x) { return x.subjectId === t.id; });
+        });
+        $("#f-sh-sub").html(optionHtml(subjects, "id", "name", query.subjectId));
+      }
+      $("#f-sh-exam").on("change", subjectOptions);
+      subjectOptions();
       if (query.examId) $("#m-sheet").modal("show");
     });
   }
 
   function renderSheetEdit(id) {
-    api("/api/sheets").then(function (res) {
+    $.when(api("/api/sheets"), ensureBoot()).then(function (res, boot) {
       var sheet = res.data.find(function (s) { return s.id === id; });
       if (!sheet) return toast("答题卡不存在", "error");
-      var qRows = (sheet.questions || []).map(function (q, i) {
-        return "<tr data-i='" + i + "'>" +
-          "<td><input class='form-control input-sm q-no' value='" + q.no + "'></td>" +
-          "<td><select class='form-control input-sm q-type'><option" + (q.type === "客观题" ? " selected" : "") + ">客观题</option><option" + (q.type === "主观题" ? " selected" : "") + ">主观题</option></select></td>" +
-          "<td><input class='form-control input-sm q-qtype' value='" + (q.qType || "") + "'></td>" +
-          "<td><input class='form-control input-sm q-score' value='" + q.score + "'></td>" +
-          "<td><input class='form-control input-sm q-answer' value='" + (q.answer || "") + "'></td>" +
-          "<td><input class='form-control input-sm q-know' value='" + (q.knowledge || "") + "'></td>" +
-          "<td><a class='col-del btn-del-q'>删除</a></td></tr>";
-      }).join("");
-      var preview = (sheet.questions || []).map(function (q) {
-        if (q.type === "客观题") {
-          return '<div class="q-block">' + q.no + ". " + ["A", "B", "C", "D"].map(function (x) { return '<span class="bubble">' + x + "</span>"; }).join("") + " （" + q.score + "分）</div>";
-        }
-        return '<div class="q-block">' + q.no + ". " + (q.qType || "主观题") + " （" + q.score + "分）<div style='height:48px;border-bottom:1px solid #ccc;margin-top:8px;'></div></div>";
-      }).join("");
-      $("#app").html(layout("projects",
-        '<ol class="breadcrumb"><li><a href="#/sheets">答题卡</a></li><li class="active">' + sheet.name + "</li></ol>" +
-        '<div class="row"><div class="col-sm-7"><div class="panel-card" style="padding:16px;">' +
-          "<p>考试：" + sheet.examName + "　科目：" + sheet.subjectName + "　布局：" + sheet.layout + "　纸张：" + sheet.paperSize + "</p>" +
-          '<button class="btn btn-pri btn-sm" id="btn-add-q">添加题目</button> <button class="btn btn-pri btn-sm" id="btn-save-sheet">保存答题卡</button>' +
-          '<table class="table table-bordered" style="margin-top:12px;" id="q-table"><thead><tr><th>题号</th><th>类型</th><th>题型</th><th>分值</th><th>答案</th><th>知识点</th><th></th></tr></thead><tbody>' + qRows + "</tbody></table>" +
-        '</div></div><div class="col-sm-5"><div class="sheet-preview"><h3>' + sheet.name + "</h3>" + preview + "</div></div></div>"
-      ));
-      $("#btn-add-q").on("click", function () {
-        var n = $("#q-table tbody tr").length + 1;
-        $("#q-table tbody").append("<tr><td><input class='form-control input-sm q-no' value='" + n + "'></td><td><select class='form-control input-sm q-type'><option>客观题</option><option>主观题</option></select></td><td><input class='form-control input-sm q-qtype' value='选择题'></td><td><input class='form-control input-sm q-score' value='3'></td><td><input class='form-control input-sm q-answer' value='A'></td><td><input class='form-control input-sm q-know'></td><td><a class='col-del btn-del-q'>删除</a></td></tr>");
-      });
-      $("#btn-save-sheet").on("click", function () {
-        var questions = [];
-        $("#q-table tbody tr").each(function (i) {
-          questions.push({
-            id: (sheet.questions[i] && sheet.questions[i].id) || ("q_" + Date.now() + "_" + i),
-            no: Number($(this).find(".q-no").val()),
-            type: $(this).find(".q-type").val(),
-            qType: $(this).find(".q-qtype").val(),
-            score: Number($(this).find(".q-score").val()),
-            answer: $(this).find(".q-answer").val(),
-            options: "A,B,C,D",
-            knowledge: $(this).find(".q-know").val()
-          });
-        });
-        api("/api/sheets/" + id, { method: "PUT", body: { questions: questions } }).then(function () {
-          toast("答题卡已保存");
-          renderSheetEdit(id);
-        });
-      });
+      $("#app").html(layout("sheets", '<section id="studio"></section>'));
+      SheetStudio.open(sheet, boot, api, toast);
     });
   }
 
@@ -543,7 +508,7 @@
       }).join("");
       $("#app").html(layout("projects",
         '<ol class="breadcrumb"><li class="active">阅卷端</li></ol>' +
-        '<div class="panel-card" style="padding:16px;"><p class="muted">仅显示已开启阅卷的考试。请先在制卷端生成答卷、模拟扫描并开启阅卷。</p>' +
+        '<div class="panel-card" style="padding:16px;"><p class="muted">仅显示已开启阅卷的考试。在答题卡编辑器保存模板、录入考生答卷，再到考试详情开启阅卷。</p>' +
         '<table class="table table-bordered table-striped text-center"><thead><tr><th>考试</th><th>科目</th><th>题目</th><th>题型</th><th>满分</th><th>待阅/总数</th><th>操作</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="7">暂无待阅任务</td></tr>') + "</tbody></table></div>"
       ));
@@ -576,9 +541,10 @@
           '<button class="btn btn-pri btn-block" id="btn-submit-score">提交并下一份</button>' +
         "</div></div>"
       ));
+      if (d.scan) SheetStudio.crop($(".mark-paper > div").last()[0], d.scan, d.question.region);
       $(".btn-score").on("click", function () { $("#mark-score").val($(this).data("score")); });
       $("#btn-submit-score").on("click", function () {
-        api("/api/marking/score", { method: "POST", body: { paperId: d.paperId, questionId: d.question.id, score: $("#mark-score").val(), comment: $("#mark-comment").val() } }).then(function () {
+        api("/api/marking/score", { method: "POST", body: { scan: d.scan, paperId: d.paperId, questionId: d.question.id, score: $("#mark-score").val(), comment: $("#mark-comment").val() } }).then(function () {
           toast("已提交");
           renderMarkingDo();
         });
@@ -768,6 +734,7 @@
     $(document).on("click.yyj", "#btn-add-sheet", function () { $("#m-sheet").modal("show"); });
     $(document).on("click.yyj", "#m-sheet-ok", function () {
       api("/api/sheets", { method: "POST", body: { examId: $("#f-sh-exam").val(), subjectId: $("#f-sh-sub").val(), name: $("#f-sh-name").val() || "答题卡", paperSize: $("#f-sh-size").val(), layout: $("#f-sh-layout").val(), secretLine: $("#f-sh-secret").is(":checked") } }).then(function (r) {
+        closeModals();
         toast("答题卡已创建");
         go("/sheet/" + r.data.id);
       });
@@ -782,7 +749,7 @@
       });
     });
     $(document).on("click.yyj", "#help-fab", function () {
-      alert("全流程：基础信息 → 创建考试 → 答题卡 → 生成答卷 → 模拟扫描 → 开启阅卷 → 阅卷给分 → 报表 / 错题");
+      alert("全流程：基础信息 → 创建考试 → 新建或导入 PDF 答题卡 → 保存题区 → 录入答卷 → 开启阅卷 → 阅卷给分 → 报表 / 错题");
     });
   }
 

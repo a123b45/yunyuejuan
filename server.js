@@ -4,6 +4,8 @@ const crypto = require("crypto");
 const { load, save, reset, uid, nowText } = require("./lib/store");
 
 const app = express();
+const docs = require("./lib/documents");
+docs.install(app, requireAuth);
 const PORT = process.env.PORT || 3080;
 const sessions = new Map();
 
@@ -88,7 +90,7 @@ function recalcPaper(db, paper) {
     if (q.type === "客观题") {
       const ans = String((paper.objectiveAnswers || {})[q.id] || "").trim().toUpperCase();
       const key = String(q.answer || "").trim().toUpperCase();
-      if (ans && key && ans === key) objective += Number(q.score) || 0;
+      if (ans && key && docs.canonical(ans) === docs.canonical(key)) objective += Number(q.score) || 0;
     } else {
       const sc = (paper.subjectiveScores || {})[q.id];
       if (sc === undefined || sc === null || sc === "") subjectiveDone = false;
@@ -608,7 +610,8 @@ app.get("/api/sheets", requireAuth, (req, res) => {
   if (req.query.examId) list = list.filter((s) => s.examId === req.query.examId);
   if (req.query.subjectId) list = list.filter((s) => s.subjectId === req.query.subjectId);
   const data = list.map((s) => ({
-    ...s,
+    ...s, pages: docs.pages(s.background), sourcePages: docs.pages(s.source),
+    locked: db.papers.some(p => p.scan && p.examId === s.examId && p.subjectId === s.subjectId),
     examName: (db.exams.find((e) => e.id === s.examId) || {}).name || "",
     subjectName: subjectName(db, s.subjectId),
     questionCount: (s.questions || []).length,
@@ -621,6 +624,9 @@ app.post("/api/sheets", requireAuth, (req, res) => {
   const db = load();
   const b = req.body || {};
   if (!b.examId || !b.subjectId || !b.name) return res.json({ ok: false, message: "请完整填写答题卡信息" });
+  const exam = db.exams.find(e => e.id === b.examId);
+  if (!exam?.subjects.some(sub => sub.subjectId === b.subjectId))
+    return res.json({ok:false,message:"请选择该考试已设置的科目"});
   const exists = db.sheets.find((s) => s.examId === b.examId && s.subjectId === b.subjectId);
   if (exists) return res.json({ ok: false, message: "该考试科目已有答题卡" });
   const sheet = {
@@ -633,11 +639,10 @@ app.post("/api/sheets", requireAuth, (req, res) => {
     paperSize: b.paperSize || "A4",
     layout: b.layout || "两栏",
     isPublic: !!b.isPublic,
-    questions: b.questions || [
-      { id: uid("q"), no: 1, type: "客观题", qType: "选择题", score: 3, answer: "A", options: "A,B,C,D", knowledge: "" },
-      { id: uid("q"), no: 2, type: "主观题", qType: "解答题", score: 10, answer: "", options: "", knowledge: "" }
-    ]
+    questions: b.questions || []
   };
+  const problem = docs.validate(sheet);
+  if (problem) return res.json({ ok:false, message:problem });
   db.sheets.push(sheet);
   addLog(db, req.user, "创建答题卡", sheet.name);
   save(db);
@@ -649,16 +654,29 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const sheet = db.sheets.find((s) => s.id === req.params.id);
   if (!sheet) return res.json({ ok: false, message: "答题卡不存在" });
   const b = req.body || {};
-  ["name", "smartTemplate", "secretLine", "paperSize", "layout", "isPublic", "questions"].forEach((k) => {
+  if ((b.revision || 0) !== (sheet.revision || 0))
+    return res.json({ ok: false, message: "答题卡已更新，请刷新后重试" });
+  const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
+  if (linked.some(p => p.scan))
+    return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
+  ["background", "source", "name", "smartTemplate", "secretLine", "paperSize", "layout", "isPublic", "questions"].forEach((k) => {
     if (b[k] !== undefined) sheet[k] = b[k];
   });
-  db.papers.filter((p) => p.examId === sheet.examId && p.subjectId === sheet.subjectId).forEach((p) => recalcPaper(db, p));
+  const problem = docs.validate(sheet);
+  if (problem) return res.json({ ok:false, message:problem });
+  if (linked.some(p => sheet.questions.some(q => p.subjectiveScores?.[q.id] > q.score)))
+    return res.json({ok:false,message:"题目满分不能低于已评得分"});
+  sheet.revision = (sheet.revision || 0) + 1;
+  linked.forEach(p => recalcPaper(db, p));
   save(db);
   res.json({ ok: true, data: sheet });
 });
 
 app.delete("/api/sheets/:id", requireAuth, (req, res) => {
   const db = load();
+  const sheet = db.sheets.find(s => s.id === req.params.id);
+  if (sheet && db.papers.some(p => p.scan && p.examId === sheet.examId && p.subjectId === sheet.subjectId))
+    return res.json({ok:false,message:"该卡已用于真实答卷"});
   db.sheets = db.sheets.filter((s) => s.id !== req.params.id);
   save(db);
   res.json({ ok: true });
@@ -708,6 +726,7 @@ app.post("/api/exams/:id/simulate-scan", requireAuth, (req, res) => {
   if (!sheet) return res.json({ ok: false, message: "请先创建答题卡" });
   const papers = db.papers.filter((p) => p.examId === exam.id && p.subjectId === subjectId);
   if (!papers.length) return res.json({ ok: false, message: "请先生成考生答卷" });
+  if (papers.some(p => p.scan)) return res.json({ok:false,message:"已有真实答卷，无法模拟扫描"});
   const letters = ["A", "B", "C", "D"];
   papers.forEach((paper, idx) => {
     sheet.questions.forEach((q) => {
@@ -743,7 +762,28 @@ app.put("/api/papers/:id/objective", requireAuth, (req, res) => {
   const db = load();
   const paper = db.papers.find((p) => p.id === req.params.id);
   if (!paper) return res.json({ ok: false, message: "答卷不存在" });
-  paper.objectiveAnswers = { ...(paper.objectiveAnswers || {}), ...((req.body || {}).answers || {}) };
+  const sheet = sheetOf(db, paper.examId, paper.subjectId);
+  const {scan, answers, revision} = req.body;
+  if (!sheet || !sheet.questions.length || (scan && revision !== sheet.revision))
+    return res.json({ok:false,message:"请先保存答题卡并刷新"});
+  if (scan) {
+    const pages = docs.pages(scan);
+    const count = docs.pages(sheet.background)?.length || Math.max(...sheet.questions.map(q => q.region?.page ?? 0)) + 1;
+    if (!pages || pages.length !== count || sheet.questions.some(q => !q.region))
+      return res.json({ok:false,message:"请先保存题区，并上传 " + count + " 页的答卷"});
+    if (paper.scan !== scan) {
+      paper.subjectiveScores = {};
+      paper.comments = {};
+      paper.objectiveAnswers = {};
+    }
+    paper.scan = scan;
+  }
+  for (const [id, value] of Object.entries(answers || {})) {
+    const q = sheet.questions.find(q => q.id === id && q.type === "客观题");
+    const key = docs.canonical(value);
+    if (!q || [...key].some(c => !q.options.split(",").includes(c))) return res.json({ok:false,message:"客观题选项无效"});
+    paper.objectiveAnswers[id] = key;
+  }
   recalcPaper(db, paper);
   save(db);
   res.json({ ok: true, data: paper });
@@ -757,7 +797,8 @@ app.get("/api/marking/tasks", requireAuth, (req, res) => {
     (exam.subjects || []).forEach((sub) => {
       const sheet = sheetOf(db, exam.id, sub.subjectId);
       if (!sheet) return;
-      const papers = db.papers.filter((p) => p.examId === exam.id && p.subjectId === sub.subjectId);
+      const all = db.papers.filter((p) => p.examId === exam.id && p.subjectId === sub.subjectId);
+      const papers = all.some(p => p.scan) ? all.filter(p => p.scan) : all;
       sheet.questions.filter((q) => q.type === "主观题").forEach((q) => {
         const pending = papers.filter((p) => (p.subjectiveScores || {})[q.id] === undefined).length;
         tasks.push({
@@ -787,8 +828,9 @@ app.get("/api/marking/next", requireAuth, (req, res) => {
   const sheet = sheetOf(db, examId, subjectId);
   const question = sheet && sheet.questions.find((q) => q.id === questionId);
   if (!question) return res.json({ ok: false, message: "题目不存在" });
+  const scanned = db.papers.some(p => p.examId === examId && p.subjectId === subjectId && p.scan);
   const paper = db.papers.find(
-    (p) => p.examId === examId && p.subjectId === subjectId && (p.subjectiveScores || {})[questionId] === undefined
+    (p) => p.examId === examId && p.subjectId === subjectId && (!scanned || p.scan) && (p.subjectiveScores || {})[questionId] === undefined
   );
   if (!paper) return res.json({ ok: true, done: true });
   const stu = studentById(db, paper.studentId) || {};
@@ -796,6 +838,7 @@ app.get("/api/marking/next", requireAuth, (req, res) => {
     ok: true,
     done: false,
     data: {
+      scan: paper.scan,
       paperId: paper.id,
       examNo: paper.examNo,
       studentName: stu.name,
@@ -815,6 +858,8 @@ app.post("/api/marking/score", requireAuth, (req, res) => {
   const sheet = sheetOf(db, paper.examId, paper.subjectId);
   const question = sheet && sheet.questions.find((q) => q.id === questionId);
   if (!question) return res.json({ ok: false, message: "题目不存在" });
+  if (paper.scan !== req.body.scan || !db.exams.find(e => e.id === paper.examId)?.markingOpen || question.type !== "主观题" || !String(score ?? "").trim())
+    return res.json({ok:false,message:"请核对阅卷状态、答卷和分数"});
   const n = Number(score);
   if (Number.isNaN(n) || n < 0 || n > Number(question.score)) {
     return res.json({ ok: false, message: `分数须在 0 到 ${question.score} 之间` });
@@ -835,7 +880,7 @@ app.get("/api/reports/:examId", requireAuth, (req, res) => {
   if (!exam) return res.json({ ok: false, message: "考试不存在" });
   const subjectId = req.query.subjectId || ((exam.subjects[0] || {}).subjectId);
   const papers = db.papers.filter((p) => p.examId === exam.id && (!subjectId || p.subjectId === subjectId));
-  const rows = papers.map((p) => {
+  const rows = (papers.some(p=>p.scan) ? papers.filter(p=>p.scan) : papers).map((p) => {
     const stu = studentById(db, p.studentId) || {};
     return {
       studentId: p.studentId,
@@ -852,8 +897,9 @@ app.get("/api/reports/:examId", requireAuth, (req, res) => {
   const scored = rows.filter((r) => r.status === "done" || r.totalScore > 0);
   const scores = scored.map((r) => Number(r.totalScore) || 0);
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-  const passLine = 60;
-  const excellentLine = 85;
+  const maxScore = sheetOf(db, exam.id, subjectId)?.questions.reduce((sum,q)=>sum+q.score,0) || 100;
+  const passLine = maxScore * 0.60;
+  const excellentLine = maxScore * 0.85;
   const classMap = {};
   scored.forEach((r) => {
     classMap[r.className] = classMap[r.className] || [];
@@ -907,13 +953,15 @@ app.get("/api/wrong/:examId", requireAuth, (req, res) => {
   if (!sheet) return res.json({ ok: false, message: "暂无答题卡" });
   const papers = db.papers.filter((p) => p.examId === exam.id && p.subjectId === subjectId);
   const items = [];
+  const scanned = papers.some(p=>p.scan);
   papers.forEach((paper) => {
+    if (scanned && !paper.scan) return;
     const stu = studentById(db, paper.studentId) || {};
     sheet.questions.forEach((q) => {
       if (q.type === "客观题") {
         const ans = String((paper.objectiveAnswers || {})[q.id] || "").toUpperCase();
         const key = String(q.answer || "").toUpperCase();
-        if (ans && key && ans !== key) {
+        if (key && docs.canonical(ans) !== docs.canonical(key)) {
           items.push({
             studentName: stu.name,
             examNo: paper.examNo,
