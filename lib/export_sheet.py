@@ -53,6 +53,11 @@ def draw_block(page, q):
 
 def export(sheet, folder):
     source = pdf.open(folder/"original.pdf") if folder else None
+    if (source and sheet.get("proof") == folder.name and (folder / "analysis.json").is_file()
+            and sheet.get("originalSize") and not any(q.get("replace") for q in sheet["questions"])):
+        # Preserve original vector coordinates, including fractional page sizes.
+        sys.stdout.buffer.write((folder/"original.pdf").read_bytes())
+        return
     output = pdf.open()
     for i, spec in enumerate(sheet["outputPages"]):
         w, h = spec["width"]*MM, spec["height"]*MM

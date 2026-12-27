@@ -6,7 +6,7 @@ const path = require("node:path");
 const { once } = require("node:events");
 const { spawn, execFileSync } = require("node:child_process");
 globalThis.crypto ||= require("node:crypto").webcrypto;
-const {detect,arrange,refit,mapRegions,choosePdf,savePdf} = require("../public/js/studio");
+const {detect,importPlan,arrange,refit,mapRegions,choosePdf,savePdf} = require("../public/js/studio");
 
 test("试卷题型、分值、自动分页",()=>{
   const questions=detect([{lines:[["一、单选题（每题3分）"],["1. 题干"],["二、多选题"],["2、（4分）"],["三、填空题"],["第3题（5分）"]]}],false);
@@ -42,6 +42,18 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
     "p.insert_text((50,110),'1. (5分)',fontname='china-s')","sys.stdout.buffer.write(doc.tobytes())"
   ].join("\n")]);
   const doc=await call("documents","POST",pdf);
+  const docs=path.join(dir,"documents");
+  fs.writeFileSync(path.join(docs,doc.id,"analysis.json"),JSON.stringify(doc.pages));
+  const key=require("node:crypto").createHash("sha256").update(pdf).digest("hex");
+  const pair={source:doc.id,background:doc.id,proof:doc.id};
+  fs.writeFileSync(path.join(docs,"pairs.json"),JSON.stringify({["source:"+key]:pair,["card:"+key]:pair}));
+  for (const mode of ["source","card"]) {
+    const matched=await call("documents?mode="+mode,"POST",pdf);
+    assert.equal(matched.proof.id,doc.id);
+    assert.equal(!!matched.source,mode==="source");
+  }
+  const other=await call("documents?mode=source","POST",Buffer.concat([pdf,Buffer.from("\n")]));
+  assert.ok(!other.proof);
   async function download(s,name) {
     const response=await fetch(base+"sheet-pdf",{method:"POST",headers:{cookie,"Content-Type":"application/json"},body:JSON.stringify(s)});
     assert.equal(response.status,200,response.ok?"":await response.text());
@@ -197,4 +209,27 @@ test("选择 PDF 保存位置、写入、取消及兼容降级",async t=>{
   assert.deepEqual(events,["试卷.pdf",4,"done"]);
   window.showSaveFilePicker=async()=>{throw new DOMException("取消","AbortError");};
   await assert.rejects(choosePdf("试卷.pdf"),{name:"AbortError"});
+});
+
+test("试卷跨行取分、跨页选项、断句和写作",()=>{
+  const pages=[{lines:[["1.题干"],["（4分）"],["2.题干（3分）"],["A.甲"]]},
+    {lines:[["B.乙 C.丙 D.丁"],["3.三处断句"],["（3分）"],["甲A乙B丙C丁D戊E己F庚G辛H壬I"],
+      ["三、写作（60分）"],["4.根据要求写作。（60分）"]]}];
+  const {questions,warnings}=importPlan({pages},"source");
+  assert.deepEqual(questions.map(q=>[q.qType,q.score]),[["解答题",4],["单选题",3],["多选题",3],["作文",60]]);
+  assert.equal(questions[2].options,"A,B,C,D,E,F,G,H");
+  assert.equal(warnings.length,1);
+});
+
+test("配套卡按定稿定位，跳过注意事项并累加小题",()=>{
+  const proof={pages:[{boxes:[[.01,.3,.3,.6]],lines:[
+    ["1.填写姓名",.02,.01],["2.答题说明",.02,.03],["1 [A] [B] [C] [D]",.02,.2,.12,.015],
+    ["2. (1)（4分）",.02,.31],["(2)（4分）",.02,.5],["3.（6分）",.02,.64]]}]};
+  for(const mode of ["source","card"]) {
+    const {card,questions}=importPlan({pages:[],proof,source:mode==="source"?{pages:[{lines:[["1.题干（3分）"]]}]}:null},mode);
+    assert.ok(card);
+    assert.deepEqual(questions.map(q=>[q.qType,q.score]),[["单选题",3],["解答题",8],["解答题",6]]);
+    assert.equal(questions[0].region.y,.2);
+    assert.ok(questions.every(q=>q.region));
+  }
 });

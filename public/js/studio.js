@@ -15,7 +15,79 @@ const SheetStudio = (() => {
     return ["","单栏","两栏","三栏"][pages[0]?.columns] || "单栏";
   }
 
+  const compact = text=>text.normalize("NFKC").replace(/\s/g,"");
+  const numbered = /^(?:第(\d{1,3})题|(\d{1,3})[.、:)](?!\d))/;
+  const numberOf = text=>{
+    const m=text.match(numbered);
+    return m && Number(m[1]||m[2]);
+  };
+
+  // A question may span columns and pages. Stop at the next numbered stem
+  // or section so a reading passage cannot donate its section total.
+  function refineExam(pages,questions) {
+    const lines=pages.flatMap(p=>p.lines.map(([t])=>compact(t)));
+    const seen=new Set();
+    for(let i=0;i<lines.length;i++) {
+      const no=numberOf(lines[i]);
+      if(!no || seen.has(no)) continue;
+      const q=questions.find(item=>item.no===no);
+      if(!q) continue;
+      seen.add(no);
+      let end=i+1;
+      while(end<lines.length && !numberOf(lines[end]) &&
+        !/^(?:\(?[一二三四五六七八九十]+[)、.]|材料[一二三四][:：])/.test(lines[end])) end++;
+      const body=lines.slice(i,end).join("");
+      const mark=body.match(/\((\d+(?:\.\d+)?)分\)/);
+      if(mark) q.score=Number(mark[1]);
+      const options=Array.from(body.matchAll(/([A-H])[.、:]/g),m=>m[1]).join("");
+      const clause=/断句/.test(body) && /A.*B.*C.*D.*E.*F.*G.*H/.test(body);
+      if(clause || options.startsWith("ABC")) {
+        const count=clause?8:options.match(/^ABCD?E?F?G?H?/)[0].length;
+        defaults(q,clause || q.qType==="多选题" || /多项|多选|选出两/.test(lines[i])?"多选题":"单选题");
+        q.options="ABCDEFGH".slice(0,count).split("").join(",");
+        if(clause && /H.*I/.test(body)) q.optionWarning="第"+no+"题原卷标到 I，当前选项仅到 H，请核对。";
+      } else if(/补写出|补写下列|默写/.test(lines[i])) defaults(q,"填空题");
+      else if(/翻译成|译成现代汉语/.test(lines[i])) defaults(q,"翻译题");
+      else if(q.score>=30 && /写作|写一篇/.test(body)) defaults(q,"作文");
+      i=end-1;
+    }
+  }
+
+  function cardPages(pages) {
+    // Prefer printed scoring anchors and bubble rows over numbered instructions.
+    const anchors=new Set();
+    for(const p of pages) for(const [raw] of p.lines) {
+      const text=compact(raw);
+      const option=text.match(/^(\d+)\[A\]\[B\]/);
+      if(option) anchors.add(+option[1]);
+      else if(/\(\d+(?:\.\d+)?分\)/.test(text)) anchors.add(numberOf(text));
+    }
+    return pages.map(p=>({...p,lines:p.lines.filter(([raw])=>{
+      const text=compact(raw),no=numberOf(text);
+      return !no || !anchors.has(no) || /\(\d+(?:\.\d+)?分\)/.test(text);
+    })}));
+  }
+
+  function importPlan(data,mode) {
+    const card=mode==="card" || !!data.proof;
+    const questions=detect(data.proof?.pages || data.pages,card);
+    const warnings=[];
+    const exam=data.source?detect(data.source.pages,false):card?[]:questions;
+    for(const q of exam) {
+      if(q.optionWarning) warnings.push(q.optionWarning);
+      delete q.optionWarning;
+      if(!data.source) continue;
+      const target=questions.find(item=>item.no===q.no);
+      if(!target) {warnings.push("定稿未识别第"+q.no+"题");continue;}
+      if(q.score!==target.score) warnings.push("第"+q.no+"题分值不一致，已保留定稿分值");
+      if(target.type===q.type && q.type==="主观题" && target.qType==="解答题") target.qType=q.qType;
+    }
+    return {card,questions,warnings};
+  }
+
   function detect(pages,card) {
+    if(card) pages=cardPages(pages);
+    const examNumbers=new Set(card?[]:pages.flatMap(p=>p.lines.map(([t])=>numberOf(compact(t)))));
     let kind = "解答题", points = 0, total = 0;
     const found = [];
     const groups = [];
@@ -39,7 +111,7 @@ const SheetStudio = (() => {
           kind = label[0].replace(/^[一二三四五六七八九十]+[、.]/,"").replace("非选择题","解答题").replace("单项选择题","单选题").replace("多项选择题","多选题");
           points = +(text.match(/每小?题(\d+(?:\.\d+)?)分/)?.[1] || 0);
           total = +(text.match(/共(\d+)小?题/)?.[1] || 0);
-          if (!/作文|写作/.test(kind)) continue;
+          if (!/作文|写作/.test(kind) || examNumbers.has(Math.max(0,...found.map(q=>q.no))+1)) continue;
         }
         {
           const choices=text.match(/^(\d{1,3})\[A\]\[B\](?:\[[C-H]\])*/);
@@ -58,7 +130,7 @@ const SheetStudio = (() => {
             continue;
           }
         }
-        const match = text.match(/^(?:第(\d{1,3})题|(\d{1,3})[.、:)](?!\d))/);
+        const match = text.match(numbered);
         if (!match && !label) continue;
         let no = match ? +(match[1] || match[2]) : Math.max(0,...groups.map(g=>g.end),...found.map(q=>q.no))+1;
         if (!no || found.some(q=>q.no===no)) continue;
@@ -91,6 +163,7 @@ const SheetStudio = (() => {
       }
     }
     if (card) refineRegions(pages,found);
+    else refineExam(pages,found);
     return card ? found.sort((a,b)=>a.no-b.no) : found;
   }
 
@@ -120,6 +193,10 @@ const SheetStudio = (() => {
           r.h=next-r.y;
         }
         const lines=(p.rules||[]).filter(([x,y,w])=>y>=r.y && y<r.y+r.h && x>=r.x-.005 && x+w<=r.x+r.w+.005 && w>r.w*.35);
+        const parts=p.lines.filter(([,x,y])=>Math.abs(x-a.x)<.025 && y>=r.y && y<r.y+r.h)
+          .sort((a,b)=>a[2]-b[2]).map(([t])=>compact(t).match(/^(?:\d+[.、])?\((\d+)\)\((\d+(?:\.\d+)?)分\)/)).filter(Boolean);
+        if(parts.length>1 && parts.every((m,i)=>+m[1]===i+1))
+          a.q.score=parts.reduce((sum,m)=>sum+Number(m[2]),0);
         const rows=[];
         for(const [,y] of lines.sort((a,b)=>a[1]-b[1])) {
           if(!rows.length || y-rows[rows.length-1]>.006) rows.push(y);
@@ -281,9 +358,9 @@ const SheetStudio = (() => {
     }
   }
 
-  async function upload(file,word=false) {
+  async function upload(file,word=false,mode="") {
     if (!file || file.size>25*1024*1024) throw Error("请选择 25 MB 内的文件");
-    const response = await fetch("/api/documents",{method:"POST",headers:{"Content-Type":word?"application/octet-stream":"application/pdf"},body:file});
+    const response = await fetch("/api/documents?mode="+mode,{method:"POST",headers:{"Content-Type":word?"application/octet-stream":"application/pdf"},body:file});
     if (!response.ok) throw Error("上传失败，请检查登录状态或文件大小");
     const result = await response.json();
     if (!result.ok) throw Error(result.message);
@@ -341,7 +418,7 @@ const SheetStudio = (() => {
     const $=selector=>root.querySelector(selector);
     if (s.background && s.pages?.[0]?.columns) s.layout=layoutName(s.pages);
     const kinds=[...new Set([...types,...boot.questionTypes.map(t=>t.name)])];
-    let list=s.questions, selected=0,page=0,dirty=false,zoom=100, pages, clean=!!s.pages?.[0]?.kind;
+    let list=s.questions, selected=0,page=0,dirty=false,zoom=100, pages, clean=!!s.background;
     for (const q of list) q.lines ||= /作文|写作/.test(q.qType)?20:6;
     const warn=e=>{if (dirty && root.isConnected) {e.preventDefault();e.returnValue="";}};
     window.addEventListener("beforeunload",warn);
@@ -398,8 +475,9 @@ const SheetStudio = (() => {
         <label>知识点<input data-k="knowledge" value="${esc(q.knowledge)}"></label>
         ${s.background?`<label><input type="checkbox" data-k="replace" ${q.replace?"checked":""}> 覆盖原区域并印刷新题块</label>`:""}
         <div class="st-row">${buttons([["up","上移"],["down","下移"],["del","删除本题"]])}</div>`:"";
-      const columns=s.background && s.pages[page]?.columns;
-      $("#layout").value=columns?layoutName([s.pages[page]]):s.layout;
+      const printed=(s.proofPages || s.pages)?.[page];
+      const columns=s.background && printed?.columns;
+      $("#layout").value=columns?layoutName([printed]):s.layout;
       $("#num").textContent=s.background && columns>1
         ? `第 ${page+1} / ${pages.length} 面 · 每面 ${columns} 栏`
         : `${page+1} / ${pages.length} 页`;
@@ -570,19 +648,22 @@ const SheetStudio = (() => {
       s.autoFill=false;
       s.fillId=s.fillPages=null;
       s.background=card?doc.id:null;
-      s.proof=s.proofPages=null;
-      clean=!!(card && doc.pages[0].kind);
+      s.proof=doc?.proof?.id || null;
+      s.proofPages=doc?.proof?.pages || null;
+      clean=card;
       s.originalSize=card;
       if(card) {
-        s.layout=layoutName(doc.pages);
-        const [w,h]=original(doc.pages[0]);
+        const printed=s.proofPages || doc.pages;
+        s.layout=layoutName(printed);
+        const [w,h]=original(printed[0]);
         s.landscape=w>h;
         const size=Object.keys(sizes).find(key=>Math.abs(sizes[key][0]-Math.min(w,h))<1 && Math.abs(sizes[key][1]-Math.max(w,h))<1);
         if(size) s.paperSize=size;
       }
       s.pages=card?doc.pages:null;
-      s.source=!card && doc?doc.id:null;
-      s.sourcePages=s.source?doc.pages:null;
+      const source=card?doc.source:doc;
+      s.source=source?.id || null;
+      s.sourcePages=source?.pages || null;
       s.questions=list=questions;
       page=selected=0;
       zoom=100;$("#zoom").value=100;
@@ -600,12 +681,15 @@ const SheetStudio = (() => {
           root.inert=true;$("#status").textContent="正在解析…";
           const chosen=file.files[0];
           if (!/\.(docx?|pdf)$/i.test(chosen.name)) throw Error("请选择 Word 或 PDF 文件");
-          const data=await upload(chosen,/\.docx?$/i.test(chosen.name));
-          const questions=detect(data.pages,mode!=="source");
-          const summary=questions.length?`提取到 ${questions.length} 题，题型、分值和题区需要复核，缺失题目请手动补充。`:"没有可识别的题号，可对照原件手动建题。";
+          const data=await upload(chosen,/\.docx?$/i.test(chosen.name),mode);
+          const {questions,card,warnings}=importPlan(data,mode);
+          const total=questions.reduce((n,q)=>n+q.score,0);
+          const summary=[data.proof?"已匹配配套答题卡，将使用定稿 PDF 版式。":"",
+            questions.length?`共 ${questions.length} 题，总分 ${total}，请复核题型、分值和题区。`:"没有可识别的题号，可对照原件手动建题。",
+            ...warnings].filter(Boolean).join("\n");
           if (confirm(`${summary}\n使用此文件替换当前草稿？保存后生效。`)) {
-            reset(data,mode!=="source",questions);
-            if (mode==="source" && !questions.length) $("#reference").click();
+            reset(data,card,questions);
+            if (!card && !questions.length) $("#reference").click();
           }
         } catch(e){error(e);}
         finally {root.inert=false;$("#status").textContent=dirty?"未保存":draft?"草稿已保存":"已保存";}
@@ -807,6 +891,6 @@ const SheetStudio = (() => {
     if (new URLSearchParams(location.hash.split("?")[1]).get("record")==="1") recordScans();
     if (draft) $("#status").textContent="草稿已保存";
   }
-  return {open,crop,detect,arrange,refit,sizes,mapRegions,choosePdf,savePdf};
+  return {open,crop,detect,importPlan,arrange,refit,sizes,mapRegions,choosePdf,savePdf};
 })();
 if (typeof module!=="undefined") module.exports=SheetStudio;
