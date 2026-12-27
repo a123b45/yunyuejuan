@@ -9,15 +9,16 @@
 #studio #save,#studio #add,#studio #record { color:white; background:#165dff; border-color:#165dff }
 #studio #title { font-weight:700; flex:1; min-width:145px; font-size:16px }
 #studio #status,#hint { color:#607792; margin-right:auto }
-.st-body { display:grid; grid-template-columns:325px minmax(0,1fr); gap:16px }
+.st-body { display:grid; grid-template-columns:350px minmax(0,1fr); gap:16px }
 .st-side,.st-view { height:calc(100vh - 180px); min-height:555px; overflow:auto }
 .st-side h4 { margin:4px 0 16px; font-weight:bold }
 .st-side .st-row { margin:10px 0; flex-wrap:nowrap }
 #studio label { font-size:13px; font-weight:normal; min-width:0; margin:0; display:block }
 #studio label input:not([type=checkbox]) { width:100%; display:block; margin-top:4px }
 #studio #kind { width:137px }
-#studio #count { width:60px }
-#studio #stats { padding:10px 0; color:#135ac4; border-top:1px solid #ebeff5; font-weight:bold }
+#studio #count { width:64px }
+#studio #add { white-space:nowrap; flex-shrink:0 }
+#studio #stats { padding:10px 0; color:#135ac4; border-top:1px solid #ebeff5; font-weight:400 }
 #items { overflow:auto; height:clamp(105px,23vh,370px); color:#617995; border-bottom:1px solid #e4ebf4 }
 #studio #items button { display:block; padding:6px 10px; text-align:left; border-color:transparent; width:100% }
 #edit .st-row:first-child label:nth-child(2){min-width:124px}
@@ -55,7 +56,7 @@
 #words textarea { flex:1; border:1px solid #dae4f3; border-radius:6px; padding:7px; font-size:15px }
 #studio #applyText { color:white; background:#165dff }
 #studio button:disabled { opacity:.55 }
-#studio #word { color:#145ac7; background:#f3f7ff }
+#studio #card { color:#145ac7; background:#f3f7ff }
 
 #desk.original-view .zone { display:none }
 #desk.original-view .yy-page { touch-action:auto; cursor:default }

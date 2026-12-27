@@ -11,6 +11,10 @@ const SheetStudio = (() => {
   function make(no,kind,score) {
     return defaults({id:"q_"+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join(""), no, score, knowledge:""},kind);
   }
+  function layoutName(pages) {
+    return ["","单栏","两栏","三栏"][pages[0]?.columns] || "单栏";
+  }
+
   function detect(pages,card) {
     let kind = "解答题", points = 0, total = 0;
     const found = [];
@@ -23,7 +27,7 @@ const SheetStudio = (() => {
         if (h>.2 || Math.abs(y-heading[2])>.06) continue;
         const numbers = p.lines.filter(([t,a,b])=>/^\d{1,3}$/.test(t) && a>=x && a<x+w && b>=y && b<y+h).map(([t])=>+t);
         if (numbers.length>=3 && numbers.every((n,i)=>n===numbers[0]+i))
-          groups.push({end:numbers.at(-1),score:+(heading[0].match(/每小?题(\d+)分/)?.[1]||3),region:{x,y,w,h,page}});
+          groups.push({end:numbers[numbers.length-1],score:+(heading[0].match(/每小?题(\d+)分/)?.[1]||3),region:{x,y,w,h,page}});
       }
     });
     for (const [page,p] of pages.entries()) {
@@ -37,7 +41,7 @@ const SheetStudio = (() => {
           total = +(text.match(/共(\d+)小?题/)?.[1] || 0);
           if (!/作文|写作/.test(kind)) continue;
         }
-        if (card) {
+        {
           const choices=text.match(/^(\d{1,3})\[A\]\[B\](?:\[[C-H]\])*/);
           if (choices) {
             const no=Number(choices[1]);
@@ -47,7 +51,7 @@ const SheetStudio = (() => {
               q.options="ABCDEFGH".slice(0,n).split("").join(",");
               q.inferred=true;
               const w=Math.min(.95-x,.021+n*.019);
-              if (w>0 && x>=0 && y>0 && y<.97)
+              if (card && w>0 && x>=0 && y>0 && y<.97)
                 q.region={page,x:Math.max(0,x-.002),y:Math.max(0,y-.002),w,h:.019};
               found.push(q);
             }
@@ -86,7 +90,43 @@ const SheetStudio = (() => {
         found.push({...make(n,"单选题",group.score),region:{...group.region}, inferred:true});
       }
     }
+    if (card) refineRegions(pages,found);
     return card ? found.sort((a,b)=>a.no-b.no) : found;
+  }
+
+  function refineRegions(pages,questions) {
+    for(const [page,p] of pages.entries()) {
+      const anchors=[], located=new Set();
+      for(const [raw,x,y,w,h] of p.lines) {
+        const text=raw.normalize("NFKC").replace(/\s/g,"");
+        const match=text.match(/^(?:第(\d+)题|(\d+)(?:[.、:)](?!\d)|\[A\]))/);
+        if(!match) continue;
+        const q=questions.find(item=>item.no===Number(match[1]||match[2]) && item.region?.page===page);
+        if(!q || located.has(q)) continue;
+        located.add(q);
+        if(q.type==="客观题" && w && h && text.includes("[A]")) {
+          const left=Math.max(0,x-.002),top=Math.max(0,y);
+          q.region={page,x:left,y:top,w:Math.min(1-left,w+.004),h:Math.min(1-top,h)};
+        } else if(q.type==="主观题" && !/作文|写作/.test(q.qType)) {
+          anchors.push({q,x,y});
+        }
+      }
+      for(const a of anchors) {
+        const r=a.q.region;
+        const group=anchors.filter(b=>b.x>=r.x-.004 && b.x<r.x+r.w && b.y>=r.y-.004 && b.y<r.y+r.h);
+        if(group.length>1) {
+          const next=Math.min(r.y+r.h,...group.filter(b=>b.y>a.y+.008).map(b=>b.y-.004));
+          r.y=Math.max(0,a.y-.004);
+          r.h=next-r.y;
+        }
+        const lines=(p.rules||[]).filter(([x,y,w])=>y>=r.y && y<r.y+r.h && x>=r.x-.005 && x+w<=r.x+r.w+.005 && w>r.w*.35);
+        const rows=[];
+        for(const [,y] of lines.sort((a,b)=>a[1]-b[1])) {
+          if(!rows.length || y-rows[rows.length-1]>.006) rows.push(y);
+        }
+        if(rows.length) a.q.lines=Math.min(28,rows.length);
+      }
+    }
   }
 
   function dimensions(s) {
@@ -193,10 +233,11 @@ const SheetStudio = (() => {
   }
 
   function open(s,boot,api,toast) {
-    let draft=!!(s.draft && !s.locked && confirm("此卡有未发布的草稿。继续编辑草稿？取消则打开正式版。"));
+    let draft=!!(!location.hash.includes("record=1") && s.draft && !s.locked && confirm("此卡有未发布的草稿。继续编辑草稿？取消则打开正式版。"));
     if(draft) Object.assign(s,s.draft);
     const root=document.querySelector("#studio");
     const $=selector=>root.querySelector(selector);
+    if (s.background && s.pages?.[0]?.columns) s.layout=layoutName(s.pages);
     const kinds=[...new Set([...types,...boot.questionTypes.map(t=>t.name)])];
     let list=s.questions, selected=0,page=0,dirty=false,zoom=100, pages, clean=!!s.pages?.[0]?.kind;
     for (const q of list) q.lines ||= /作文|写作/.test(q.qType)?20:6;
@@ -209,14 +250,14 @@ const SheetStudio = (() => {
     const options=(items,current)=>items.map(item=>`<option ${item===current?"selected":""}>${esc(item)}</option>`).join("");
     root.innerHTML=`<div class="st-top"><a href="#/exam/${s.examId}">‹ 考试详情</a>
       <input id="title" aria-label="名称" maxlength="80" value="${esc(s.name)}"><small id="status">已保存</small>
-      ${buttons([["blank","新建空白"],["word","导入 Word"],["card","导入答题卡 PDF"],["source","试卷 PDF 制卡"],["export","导出 PDF"],["print","预览打印"],["scan","录入答卷"],["draft","保存草稿"],["save","保存答题卡"]])}
-      <input type="file" hidden accept="application/pdf" id="file"></div>
+      ${buttons([["blank","新建空白"],["card","导入答题卡"],["source","导入试卷"],["export","导出 PDF"],["print","预览打印"],["draft","保存草稿"],["save","保存答题卡"]])}
+      <input type="file" hidden accept=".doc,.docx,.pdf" id="file"></div>
       <div class="st-body"><section class="st-side"><h4>题目设置</h4>
       <div class="st-row"><select aria-label="纸张" id="size"></select>
       <select aria-label="方向" id="direction"><option>纵向</option><option>横向</option></select><span id="measure"></span></div>
       <div class="st-row" id="wordTools" hidden><button id="editText">编辑 Word 文字</button><button id="proof">校准底图</button></div>
       <div id="engine"></div><div class="st-row">
-      <select id="layout">${options(["单栏","两栏","三栏"],s.layout)}</select>
+      <select aria-label="每面栏数" id="layout">${options(["单栏","两栏","三栏"],s.layout)}</select>
       <label><input id="seal" type="checkbox" ${s.secretLine?"checked":""}> 密封线</label></div>
       <datalist id="kinds">${options(kinds)}</datalist>
       <div class="st-row"><input list="kinds" aria-label="新增题型" id="kind" value="单选题"><input type="number" id="count" aria-label="数量" value="1" min="1" max="100"><button id="add">＋ 添加</button></div>
@@ -231,21 +272,30 @@ const SheetStudio = (() => {
       const q=list[selected];
       if (jump && q?.region) page=q.region.page;
       page=Math.max(0,Math.min(page,pages.length-1));
-      $("#stats").textContent=`${list.length} 题　${+list.reduce((n,t)=>n+t.score,0).toFixed(2)} 分　${s.background?(s.pages[0].kind?"Word 底图":"PDF 底图"):"自动排版"}`;
-      $("#items").innerHTML=list.map((t,i)=>`<button data-i="${i}" class="${i===selected?"current":""}">${t.no}${t.inferred?" (推测)":""} · ${esc(t.qType)}　${t.score} 分 ${!t.region?"待框选":t.type==="客观题"&&!t.answer?"待设答案":""}</button>`).join("") || "选择题型添加，或从上方导入 PDF";
-      $("#items .current")?.scrollIntoView({block:"nearest"});
+      const format=s.background?(s.proof?"PDF":s.pages[0].kind?"Word":"PDF"):null;
+      $("#stats").innerHTML=`共 <b>${list.length} 题</b>　总分 <b>${+list.reduce((n,t)=>n+t.score,0).toFixed(2)}</b>　${format?`底图格式：<b>${format}</b>`:"自动排版"}`;
+      $("#items").innerHTML=list.map((t,i)=>`<button data-i="${i}" class="${i===selected?"current":""}">${t.no}${t.inferred?" (推测)":""} · ${esc(t.qType)}　${t.score} 分 ${!t.region?"待框选":""}</button>`).join("") || "添加题目，或从上方导入 Word、PDF";
+      const active=$("#items .current"), items=$("#items");
+      if(active) {
+        const delta=active.getBoundingClientRect().top-items.getBoundingClientRect().top;
+        if(delta<0 || delta+active.offsetHeight>items.clientHeight) items.scrollTop+=delta;
+      }
       if (!keepFields) $("#edit").innerHTML=q?`<div class="st-row"><label>题号<input data-k="no" type="number" min="1" value="${q.no}"></label>
         <label>题型（可输入）<input data-k="qType" list="kinds" value="${esc(q.qType)}"></label>
         <label>分值<input data-k="score" type="number" min=".1" step=".5" value="${q.score}"></label></div>
         <div class="st-row"><select data-k="type">${options(["客观题","主观题"],q.type)}</select>
         ${q.type==="客观题"?`<label>选项数<input data-k="options" type="number" min="2" max="8" value="${q.options.split(",").length}"></label>
-          <label>答案<input data-k="answer" value="${esc(q.answer)}" placeholder="如 AC"></label>`:
+`:
           `<label>作答行数<input data-k="lines" type="number" min="1" max="28" value="${q.lines}"></label>`}</div>
         ${q.qType==="判断题"?"A 表示正确，B 表示错误":""}
         <label>知识点<input data-k="knowledge" value="${esc(q.knowledge)}"></label>
         ${s.background?`<label><input type="checkbox" data-k="replace" ${q.replace?"checked":""}> 覆盖原区域并印刷新题块</label>`:""}
         <div class="st-row">${buttons([["up","上移"],["down","下移"],["del","删除本题"]])}</div>`:"";
-      $("#num").textContent=`${page+1} / ${pages.length} 页`;
+      const columns=s.background && s.pages[page]?.columns;
+      $("#layout").value=columns?layoutName([s.pages[page]]):s.layout;
+      $("#num").textContent=s.background && columns>1
+        ? `第 ${page+1} / ${pages.length} 面 · 每面 ${columns} 栏`
+        : `${page+1} / ${pages.length} 页`;
       $("#reference").hidden=!s.source;
       $("#clean").hidden=!s.background;
       $("#clean").textContent=clean?"编辑题区":"查看原版";
@@ -267,7 +317,7 @@ const SheetStudio = (() => {
       $(".yy-page").style.width=zoom+"%";
       if (s.locked) {
         $("#status").textContent="已录入 · 模板锁定";
-        for (const el of root.querySelectorAll(".st-side input,.st-side select,#edit button,#title,#blank,#source,#card,#word,#draft,#save,#add,#editText,#proof")) el.disabled=true;
+        for (const el of root.querySelectorAll(".st-side input,.st-side select,#edit button,#title,#blank,#source,#card,#draft,#save,#add,#editText,#proof")) el.disabled=true;
         $("#hint").textContent="已关联答卷，可继续录入";
       } else if (s.background && clean) {
         $("#hint").textContent="原版预览 · 点击编辑题区开始框选";
@@ -332,7 +382,7 @@ const SheetStudio = (() => {
       else if (k==="lines") q.lines=Math.max(1,Math.min(28,Math.round(+el.value)));
       else q[k]=el.type==="number"?+el.value:el.value.trim();
       change();
-      refresh(true,["answer","knowledge","score","no","lines"].includes(k));
+      refresh(true,["knowledge","score","no","lines"].includes(k));
     };
     $("#clean").onclick=()=>{clean=!clean;refresh();};
     $("#items").onclick=e=>{if(e.target.dataset.i!=null){clean=false;selected=+e.target.dataset.i;refresh(true);}};
@@ -368,6 +418,7 @@ const SheetStudio = (() => {
       clean=!!(card && doc.pages[0].kind);
       s.originalSize=card;
       if(card) {
+        s.layout=layoutName(doc.pages);
         const [w,h]=original(doc.pages[0]);
         s.landscape=w>h;
         const size=Object.keys(sizes).find(key=>Math.abs(sizes[key][0]-Math.min(w,h))<1 && Math.abs(sizes[key][1]-Math.max(w,h))<1);
@@ -378,18 +429,22 @@ const SheetStudio = (() => {
       s.sourcePages=s.source?doc.pages:null;
       s.questions=list=questions;
       page=selected=0;
+      zoom=100;$("#zoom").value=100;
+      $("#desk").scrollTo(0,0);
       change();refresh();
     }
     $("#blank").onclick=()=>{if(confirm("清空当前草稿？保存后会替换原答题卡。"))reset(null,false,[]);};
-    for(const mode of ["word","card","source"]) $("#"+mode).onclick=()=>{
+    for(const mode of ["card","source"]) $("#"+mode).onclick=()=>{
       const file=$("#file");
-      file.accept=mode==="word"?".docx,.doc":"application/pdf";
+      file.accept=".doc,.docx,.pdf";
       file.value="";
       file.onchange=async()=>{
         if (!file.files.length) return;
         try {
           root.inert=true;$("#status").textContent="正在解析…";
-          const data=await upload(file.files[0],mode==="word");
+          const chosen=file.files[0];
+          if (!/\.(docx?|pdf)$/i.test(chosen.name)) throw Error("请选择 Word 或 PDF 文件");
+          const data=await upload(chosen,/\.docx?$/i.test(chosen.name));
           const questions=detect(data.pages,mode!=="source");
           const summary=questions.length?`提取到 ${questions.length} 题，题型、分值和题区需要复核，缺失题目请手动补充。`:"没有可识别的题号，可对照原件手动建题。";
           if (confirm(`${summary}\n使用此文件替换当前草稿？保存后生效。`)) {
@@ -426,10 +481,10 @@ const SheetStudio = (() => {
     };
     $("#save").onclick=async()=>{
       if (!list.length) return error(Error("请先添加题目"));
-      const missing=list.findIndex(q=>(s.background && !q.region) || (q.type==="客观题" && !q.answer.trim()));
+      const missing=list.findIndex(q=>s.background && !q.region);
       if (missing!==-1) {
         clean=false;selected=missing;refresh(true);
-        return error(Error("请补全第 "+list[missing].no+" 题的题区和答案"));
+        return error(Error("请补全第 "+list[missing].no+" 题的题区"));
       }
       if (!confirm("保存会按当前题目重算本考试科目的成绩，确定保存？")) return;
       const {name,background,proof,originalSize,landscape,source,paperSize,layout,secretLine,revision,questions}=s;
@@ -445,6 +500,7 @@ const SheetStudio = (() => {
       clean=true;
       s.background=doc.id;
       s.pages=doc.pages;
+      s.layout=layoutName(doc.pages);
       s.proof=s.proofPages=null;
       refit(list,previous,arrange(s));
       change();refresh();
@@ -539,8 +595,8 @@ const SheetStudio = (() => {
     }
     $("#print").onclick=()=>pdfAction(true);
     $("#export").onclick=()=>pdfAction(false);
-    $("#scan").onclick=async()=>{
-      if (dirty || draft || !s.revision) return error(Error("请先保存题区和答案"));
+    async function recordScans() {
+      if (dirty || draft || !s.revision) return error(Error("请先保存正式答题卡"));
       await api("/api/exams/"+s.examId+"/generate-papers",{method:"POST",body:{subjectId:s.subjectId}});
       const papers=(await api("/api/papers",{query:{examId:s.examId,subjectId:s.subjectId}})).data;
       if (!papers.length) return error(Error("请先添加对应年级的学生"));
@@ -581,6 +637,7 @@ const SheetStudio = (() => {
       modal.showModal();
     };
     refresh();
+    if (new URLSearchParams(location.hash.split("?")[1]).get("record")==="1") recordScans();
     if (draft) $("#status").textContent="草稿已保存";
   }
   return {open,crop,detect,arrange,refit,sizes};

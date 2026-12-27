@@ -249,7 +249,7 @@
         var sheet = sheets.find(function (x) { return x.subjectId === s.subjectId; });
         var count = papers.filter(function (p) { return p.subjectId === s.subjectId; }).length;
         return "<tr><td>" + subName + "</td><td>" + (sheet ? sheet.name : "未创建") + "</td><td>" + count + "</td><td>" +
-          (sheet ? '<a href="#/sheet/' + sheet.id + '">编辑答题卡 / 录入答卷</a>' : '<a href="#/sheets?examId=' + exam.id + "&subjectId=" + s.subjectId + '">创建答题卡</a>') +
+          (sheet ? '<a href="#/sheet/' + sheet.id + '">编辑答题卡</a>　<a href="#/sheet/' + sheet.id + '?record=1">录入答卷</a>' : '<a href="#/sheets?examId=' + exam.id + "&subjectId=" + s.subjectId + '">创建答题卡</a>') +
           '　<button class="btn btn-xs btn-pri btn-gen" data-sid="' + s.subjectId + '">生成答卷</button>' +
           '　<button class="btn btn-xs btn-pri btn-scan" data-sid="' + s.subjectId + '">模拟扫描</button>' +
           '　<a href="#/marking?examId=' + exam.id + "&subjectId=" + s.subjectId + '">去阅卷</a>' +
@@ -508,7 +508,7 @@
       }).join("");
       $("#app").html(layout("projects",
         '<ol class="breadcrumb"><li class="active">阅卷端</li></ol>' +
-        '<div class="panel-card" style="padding:16px;"><p class="muted">仅显示已开启阅卷的考试。在答题卡编辑器保存模板、录入考生答卷，再到考试详情开启阅卷。</p>' +
+        '<div class="panel-card" style="padding:16px;"><p class="muted">仅显示已开启阅卷的考试。制卡完成后，在考试详情录入考生答卷并开启阅卷。</p>' +
         '<table class="table table-bordered table-striped text-center"><thead><tr><th>考试</th><th>科目</th><th>题目</th><th>题型</th><th>满分</th><th>待阅/总数</th><th>操作</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="7">暂无待阅任务</td></tr>') + "</tbody></table></div>"
       ));

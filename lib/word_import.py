@@ -123,6 +123,95 @@ def run(args, seconds, env=None):
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def keep_rules(xml):
+    """Writer trims trailing spaces. Underlined tabs end at a measured stop."""
+    sect = xml.find(".//"+W+"sectPr")
+    if sect is None:
+        return False
+    size, margins, cols = (sect.find(W+k) for k in ("pgSz", "pgMar", "cols"))
+    if size is None or margins is None:
+        return False
+    count = max(1,int(cols.get(W+"num",1))) if cols is not None else 1
+    gap = int(cols.get(W+"space",720)) if cols is not None else 0
+    width = (int(size.get(W+"w",0))-sum(int(margins.get(W+k,0)) for k in ("left","right"))-gap*(count-1))//count
+    changed = False
+    for para in xml.iter(W+"p"):
+        runs = para.findall(W+"r")
+        if not runs or any(r.find(W+"tab") is not None for r in runs):
+            continue
+        tail = []
+        for run in reversed(runs):
+            node = run.find(W+"t")
+            u = run.find(W+"rPr/"+W+"u")
+            if node is None or u is None or u.get(W+"val")=="none" or not (node.text or "").isspace():
+                break
+            tail.append(node)
+        # Some answer lines end in literal underscores after the padded run.
+        texts = [node for r in runs for node in r.findall(W+"t")]
+        raw = "".join(t.text or "" for t in texts)
+        if (len(raw)>=35 and re.fullmatch(r"[ _]+",raw) and "_" in raw
+                and any(r.find(W+"rPr/"+W+"u") is not None and len(r.findtext(W+"t",""))>20
+                        and r.findtext(W+"t","").isspace() for r in runs)):
+            tail = list(reversed(texts))
+        length = sum(len(t.text) for t in tail)
+        # Skip short inline blanks and table cells with independent widths.
+        if length < 8 or next(para.iterancestors(W+"tc"),None) is not None:
+            continue
+        available = width
+        frame = next(para.iterancestors("{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}anchor"),None)
+        if frame is not None:
+            ext=frame.find("{*}extent")
+            if ext is not None:
+                available=int(ext.get("cx"))//635-288
+        if available < 1200:
+            continue
+        props=para.find(W+"pPr")
+        if props is None:
+            props=ET.Element(W+"pPr")
+            para.insert(0,props)
+        if props.find(W+"tabs") is not None:
+            continue
+        # A hanging indent acts as an implicit first tab in Writer. Keep
+        # the first-line origin and remove this extra stop on one-line rules.
+        ind=props.find(W+"ind")
+        if ind is not None and ind.get(W+"hanging"):
+            left=int(ind.get(W+"left","0"))-int(ind.get(W+"hanging"))
+            ind.set(W+"left",str(max(0,left)))
+            for key in ("hanging","hangingChars","leftChars"):
+                ind.attrib.pop(W+key,None)
+        tabs=ET.SubElement(props,W+"tabs")
+        ET.SubElement(tabs,W+"tab",{W+"val":"left",W+"pos":str(available-100)})
+        for t in tail:
+            t.text=""
+        ET.SubElement(tail[-1].getparent(),W+"tab")
+        changed=True
+    return changed
+
+def with_rules(source,directory):
+    if source.suffix!=".docx":
+        return source
+    with zipfile.ZipFile(source) as archive:
+        part="word/document.xml"
+        xml=ET.fromstring(archive.read(part))
+        if not keep_rules(xml):
+            return source
+        path=Path(directory)/"ruled"/source.name
+        path.parent.mkdir()
+        with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as out:
+            for name in archive.namelist():
+                out.writestr(name,ET.tostring(xml,encoding="utf-8",xml_declaration=True) if name==part else archive.read(name))
+        return path
+
+
+def column_count(source):
+    with zipfile.ZipFile(source) as archive:
+        xml=ET.fromstring(archive.read("word/document.xml"))
+        counts={int(c.get(W+"num","1")) for c in xml.iter(W+"cols")}
+        if len(counts)==1 and counts.issubset({2,3}):
+            return counts.pop()
+    return None
+
+
 def compatibility_copy(source, directory):
     """Constrain tall column frames to the print area on a temporary LO copy.
 
@@ -230,7 +319,7 @@ def convert(source):
         if path.exists():
             office = path
     with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
-        layout = compatibility_copy(source, tmp)
+        layout = with_rules(compatibility_copy(source, tmp),tmp)
         if office:
             run([office, "-env:UserInstallation="+Path(tmp).as_uri(), "--headless", "--convert-to",
                  "pdf", "--outdir", source.parent, layout], 60)

@@ -57,7 +57,7 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
   const sheet=(await call("sheets"))[0];
   const obj={...q,id:"q_test",no:2,type:"客观题",qType:"多选题",answer:"AC",score:3};
   const route="sheets/"+sheet.id;
-  const body={background:doc.id,questions:[q,obj]};
+  const body={background:doc.id,questions:[q,obj,{...obj,id:"q_unkeyed",no:3,answer:""}]};
   const blank={name:"数学试卷",paperSize:"A4",layout:"两栏",questions:[q,obj]};
   const output=await download(blank,"blank");
   assert.deepEqual(output[0].slice(0,2),[210,297]);
@@ -75,7 +75,7 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
   assert.equal(restored.draft.questions[0].answer,"");
   assert.equal(restored.revision,undefined);
   body.draftVersion=saved.draftVersion;
-  await call(route,"PUT",body);
+  assert.equal((await call(route,"PUT",body)).questions[2].answer,"");
   await call(route,"PUT",body,false);
   assert.equal((await call("sheets"))[0].pages.length,1);
   const image=base+"documents/"+doc.id+"/0";
@@ -121,4 +121,16 @@ test("纸张改变分页，导入卡换纸再还原保持题区",()=>{
   assert.ok(list[0].region.h<.3);
   refit(list,after,before);
   assert.ok(Math.abs(list[0].region.h-.5)<1e-8);
+});
+
+test("同一栏多题按题号拆分，识别作答横线和试卷选项",()=>{
+  const pages=[{columns:3,lines:[["8．（4 分）",.38,.1],["9．（6 分）",.38,.3],
+    ["1 [A] [B] [C] [D]",.1,.2,.08,.012]],
+    boxes:[[.36,.06,.28,.8]],rules:[[.4,.15,.22],[.4,.2,.22],[.4,.37,.22]]}];
+  const [choice,a,b]=detect(pages,true);
+  assert.equal(choice.answer,"");
+  assert.equal(a.lines,2);
+  assert.equal(b.lines,1);
+  assert.ok(a.region.y+a.region.h<=b.region.y+.00001);
+  assert.equal(detect(pages,false).find(q=>q.no===1).options,"A,B,C,D");
 });
