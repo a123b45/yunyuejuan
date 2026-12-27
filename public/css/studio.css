@@ -60,3 +60,12 @@
 
 #desk.original-view .zone { display:none }
 #desk.original-view .yy-page { touch-action:auto; cursor:default }
+
+.fill-control { padding:10px 0 14px; border-bottom:1px solid #e1e9f1; margin-bottom:16px }
+#studio .fill-control label { display:flex; align-items:center; justify-content:space-between; font-weight:600; font-size:14px; cursor:pointer }
+#studio #autoFill { appearance:none; -webkit-appearance:none; margin:0; width:46px; height:25px; border:0; border-radius:99px; background:#b3c0ce; cursor:pointer; transition:background .18s }
+#studio #autoFill:checked { background:#16a365 }
+#studio #autoFill::before { content:""; display:block; height:19px; width:19px; margin:3px; border-radius:50%; background:white; box-shadow:0 1px 3px #17384c40; transition:transform .18s }
+#studio #autoFill:checked::before { transform:translateX(21px) }
+#studio #autoFill:disabled { opacity:.6; cursor:not-allowed }
+#fillHint { display:block; color:#607792; margin-top:4px; font-size:12px }

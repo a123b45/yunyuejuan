@@ -6,7 +6,7 @@ const path = require("node:path");
 const { once } = require("node:events");
 const { spawn, execFileSync } = require("node:child_process");
 globalThis.crypto ||= require("node:crypto").webcrypto;
-const {detect,arrange,refit} = require("../public/js/studio");
+const {detect,arrange,refit,mapRegions,choosePdf,savePdf} = require("../public/js/studio");
 
 test("试卷题型、分值、自动分页",()=>{
   const questions=detect([{lines:[["一、单选题（每题3分）"],["1. 题干"],["二、多选题"],["2、（4分）"],["三、填空题"],["第3题（5分）"]]}],false);
@@ -52,6 +52,26 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
     if(process.env.YYJ_TEST_OUTPUT) fs.copyFileSync(file,path.join(process.env.YYJ_TEST_OUTPUT,name+".pdf"));
     return JSON.parse(inspect);
   }
+  const ruled=execFileSync(process.env.YYJ_PYTHON||"python",["-I","-c",[
+    "import sys,pymupdf as m","d=m.open()",
+    "for i in range(2):",
+    " p=d.new_page(width=400,height=600)",
+    " p.draw_rect((30,40,370,540))",
+    " for n in range(10): p.draw_line((45,80+25*n),(355,80+25*n))",
+    "sys.stdout.buffer.write(d.tobytes())"
+  ].join("\n")]);
+  const template=await call("documents","POST",ruled);
+  const fill=await call("documents/"+template.id+"/fill","POST",{excluded:[{page:1,x:0,y:0,w:1,h:1}]});
+  assert.equal(fill.pages[0].moves.length,1);
+  assert.equal(fill.pages[1].moves.length,0);
+  const filled=await download({name:"测试",paperSize:"A4",layout:"单栏",background:template.id,
+    autoFill:true,fillId:fill.id,questions:[]},"filled");
+  assert.equal(filled.length,2);
+  const file=path.join(dir,"filled.pdf");
+  const last=JSON.parse(execFileSync(process.env.YYJ_PYTHON||"python",["-I","-c",
+    "import sys,json,pymupdf as m;d=m.open(sys.argv[1]);print(json.dumps([max(y for y in range(60,535) if p.get_pixmap(clip=m.Rect(199,y,201,y+1),colorspace=m.csGRAY).samples[0]<230) for p in d]))",file]));
+  assert.ok(last[0]>500);
+  assert.ok(Math.abs(last[1]-305)<=1);
   const q=detect(doc.pages,true)[0];
   assert.ok(q.region && q.region.w>.5);
   const sheet=(await call("sheets"))[0];
@@ -97,6 +117,16 @@ test("PDF 导入、保存、绑定、按题评分、锁定及错页校验",async
     const result=await res.json();
     assert.equal(result.ok,true,result.message);
     const word=result.data;
+    if(process.env.YYJ_TEST_THREE_COLUMNS) {
+      const questions=detect(word.pages,true);
+      const excluded=questions.filter(q=>q.type==="客观题" || q.qType==="作文").map(q=>q.region);
+      const fitted=await call("documents/"+word.id+"/fill","POST",{excluded});
+      assert.equal(fitted.pages[0].moves.length,2);
+      assert.equal(fitted.pages[1].moves.length,0);
+      const spec={...blank,questions,background:word.id,originalSize:true,autoFill:true,fillId:fitted.id};
+      mapRegions(questions,arrange({...spec,pages:word.pages}),fitted.pages);
+      await download(spec,"word-filled");
+    }
     const fields=await (await fetch(base+"documents/"+word.id+"/fields",{headers:{cookie}})).json();
     const edit=await call("documents/"+word.id+"/revise","POST",{edits:{[fields[0].key]:"测试答题卡"}});
     const changed=await (await fetch(base+"documents/"+edit.id+"/fields",{headers:{cookie}})).json();
@@ -133,4 +163,38 @@ test("同一栏多题按题号拆分，识别作答横线和试卷选项",()=>{
   assert.equal(b.lines,1);
   assert.ok(a.region.y+a.region.h<=b.region.y+.00001);
   assert.equal(detect(pages,false).find(q=>q.no===1).options,"A,B,C,D");
+});
+
+test("按栏扩展且保留作文区、原题区可逆",()=>{
+  const questions=["解答题","解答题","作文","填空题"].map(qType=>({type:"主观题",qType,lines:3}));
+  const s={questions,paperSize:"A4",layout:"单栏"};
+  arrange(s);
+  const essay={...questions[2].region};
+  const original=questions[3].region.h;
+  s.autoFill=true;arrange(s);
+  assert.deepEqual(questions[2].region,essay);
+  assert.ok(questions[3].region.h>original);
+  const pages=[{fit:{x:0,y:0,w:1,h:1}}],fill=[{moves:[{left:0,right:1,points:[[0,0],[.5,.8],[1,1]]}]}];
+  const q=[{type:"主观题",qType:"阅读",region:{page:0,x:.1,w:.2,y:.25,h:.25}}];
+  mapRegions(q,pages,fill);
+  assert.equal(q[0].region.y,.4);
+  mapRegions(q,pages,fill,true);
+  assert.equal(q[0].region.y,.25);
+  assert.equal(q[0].region.h,.25);
+});
+
+test("选择 PDF 保存位置、写入、取消及兼容降级",async t=>{
+  global.window={isSecureContext:true};
+  t.after(()=>{delete global.window;});
+  assert.equal(await choosePdf("试卷.pdf"),null);
+  const events=[];
+  window.showSaveFilePicker=async opts=>{
+    events.push(opts.suggestedName);
+    return {createWritable:async()=>({write:async b=>events.push(b.size),close:async()=>events.push("done")})};
+  };
+  const handle=await choosePdf("试卷.pdf");
+  await savePdf(new Blob(["%PDF"]), "试卷.pdf", handle);
+  assert.deepEqual(events,["试卷.pdf",4,"done"]);
+  window.showSaveFilePicker=async()=>{throw new DOMException("取消","AbortError");};
+  await assert.rejects(choosePdf("试卷.pdf"),{name:"AbortError"});
 });

@@ -611,8 +611,8 @@ app.get("/api/sheets", requireAuth, (req, res) => {
   if (req.query.subjectId) list = list.filter((s) => s.subjectId === req.query.subjectId);
   const data = list.map((s) => ({
     ...s,
-    draft:s.draft && {...s.draft,pages:docs.pages(s.draft.background),proofPages:docs.pages(s.draft.proof),sourcePages:docs.pages(s.draft.source)},
-    pages: docs.pages(s.background), proofPages: docs.pages(s.proof), sourcePages: docs.pages(s.source),
+    draft:s.draft && {...s.draft,fillPages:docs.pages(s.draft.fillId),pages:docs.pages(s.draft.background),proofPages:docs.pages(s.draft.proof),sourcePages:docs.pages(s.draft.source)},
+    fillPages: docs.pages(s.fillId), pages: docs.pages(s.background), proofPages: docs.pages(s.proof), sourcePages: docs.pages(s.source),
     locked: db.papers.some(p => p.scan && p.examId === s.examId && p.subjectId === s.subjectId),
     examName: (db.exams.find((e) => e.id === s.examId) || {}).name || "",
     subjectName: subjectName(db, s.subjectId),
@@ -661,7 +661,7 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
   if (linked.some(p => p.scan))
     return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
-  const fields = ["background","proof","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions"];
+  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions"];
   const changes = Object.fromEntries(fields.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
   if (b.saveDraft===true) {
     const problem = docs.validate(structuredClone({...sheet,...changes}),true);
