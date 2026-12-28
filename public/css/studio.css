@@ -69,3 +69,36 @@
 #studio #autoFill:checked::before { transform:translateX(21px) }
 #studio #autoFill:disabled { opacity:.6; cursor:not-allowed }
 #fillHint { display:block; color:#607792; margin-top:4px; font-size:12px }
+
+.yy-page.smart { background:#fff }
+.yy-page.smart .pos-mark { position:absolute; width:calc(5.2 * var(--mm)); height:calc(5.2 * var(--mm)); background:#111; z-index:2; pointer-events:none }
+.yy-page.smart .pos-mark.mid { width:calc(5.2 * var(--mm)); height:calc(2.4 * var(--mm)); transform:translateX(-50%) }
+.yy-page.smart .col-frame { position:absolute; top:calc(7 * var(--mm)); bottom:calc(10 * var(--mm)); border:1.1px solid #c00; pointer-events:none; z-index:1 }
+.yy-page.smart .col-frame em { position:absolute; top:calc(1.2 * var(--mm)); left:calc(2 * var(--mm)); right:calc(2 * var(--mm)); color:#c00; font-style:normal; font-size:calc(2.55 * var(--mm)); line-height:1.2 }
+.yy-page.smart .col-frame small { position:absolute; bottom:calc(-7 * var(--mm)); left:0; right:0; text-align:center; color:#333; font-size:calc(2.8 * var(--mm)) }
+.yy-page.smart .exam-header { position:absolute; left:calc(11 * var(--mm)); top:calc(9 * var(--mm)); width:calc(30% - 8 * var(--mm)); z-index:2; font-size:calc(2.7 * var(--mm)); line-height:1.35; pointer-events:none }
+.yy-page.smart .exam-header strong { display:block; text-align:center; font-size:calc(4.3 * var(--mm)); margin-bottom:calc(2.5 * var(--mm)) }
+.yy-page.smart .id-row { display:flex; align-items:center; gap:calc(.8 * var(--mm)); margin:calc(1.4 * var(--mm)) 0 }
+.yy-page.smart .id-row label { width:calc(14 * var(--mm)); flex:none }
+.yy-page.smart .id-row u { width:calc(4.4 * var(--mm)); height:calc(4.4 * var(--mm)); border:1px solid #333; display:inline-block; text-decoration:none }
+.yy-page.smart .header-tools { display:grid; grid-template-columns:1fr 1fr; gap:calc(1.5 * var(--mm)); margin-top:calc(1.5 * var(--mm)) }
+.yy-page.smart .barcode { border:1px dashed #333; min-height:calc(14 * var(--mm)); display:flex; align-items:center; justify-content:center }
+.yy-page.smart .sample { display:flex; align-items:center; gap:calc(1.2 * var(--mm)); flex-wrap:wrap }
+.yy-page.smart .sample b { width:calc(4.5 * var(--mm)); height:calc(4.5 * var(--mm)); background:#111; display:inline-block }
+.yy-page.smart .sample span { border:1px solid #333; padding:calc(.6 * var(--mm)) calc(1.2 * var(--mm)) }
+.yy-page.smart .notes { margin-top:calc(2 * var(--mm)); font-size:calc(2.35 * var(--mm)) }
+.yy-page.smart .notes p { margin:0 }
+.yy-page.smart .vol { color:#c00; font-weight:700; margin-top:calc(2 * var(--mm)); font-size:calc(3.1 * var(--mm)) }
+.yy-page.smart .vol2 { margin-top:calc(1 * var(--mm)); font-size:calc(2.8 * var(--mm)) }
+.yy-page.smart .zone.obj { border-color:#888; padding:calc(.4 * var(--mm)) calc(.8 * var(--mm)); }
+.yy-page.smart .zone.obj .obj-line { margin:0; display:flex; align-items:center; gap:calc(.6 * var(--mm)); font-size:calc(2.9 * var(--mm)) }
+.yy-page.smart .zone.essay .essay-title { margin:calc(.8 * var(--mm)) 0; display:flex; align-items:center; gap:calc(1 * var(--mm)) }
+.yy-page.smart .zone.essay .essay-title i { flex:1; border-bottom:1px solid #333; height:1em; font-style:normal }
+.yy-page.smart .zone.essay .essay-marks { position:absolute; right:calc(1.5 * var(--mm)); top:35%; display:flex; flex-direction:column; gap:25%; color:#666; font-size:calc(2.6 * var(--mm)); pointer-events:none }
+
+.st-body { grid-template-columns: minmax(0,1fr) 350px; }
+.st-side { order: 2; }
+.st-view { order: 1; }
+
+.st-zoom { display:inline-flex; align-items:center; gap:6px; }
+#zoom-value { min-width:38px; text-align:right; font-size:12px; color:#334155; }

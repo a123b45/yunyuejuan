@@ -444,22 +444,21 @@
   function renderSheets(query) {
     $.when(api("/api/sheets"), api("/api/exams"), ensureBoot()).then(function (sheetRes, examRes, boot) {
       var rows = sheetRes.data.map(function (s) {
-        return "<tr><td>" + s.examName + "</td><td>" + s.subjectName + "</td><td>" + s.name + "</td><td>" + s.questionCount + "</td><td>" + s.totalScore + "</td><td>" + s.paperSize + "</td><td>" + s.layout + "</td><td>" +
+        return "<tr><td>" + s.examName + "</td><td>" + s.subjectName + "</td><td>" + s.name + "</td><td>" + s.questionCount + "</td><td>" + s.totalScore + "</td><td>" + s.paperSize + "</td><td>" + (s.layout === "三栏" ? "一面三页" : s.layout === "两栏" ? "一面两页" : (s.layout || "")) + "</td><td>" +
           '<a href="#/sheet/' + s.id + '">编辑 / 导入 Word 或 PDF</a>　<a class="col-del btn-del" data-url="/api/sheets/' + s.id + '">删除</a></td></tr>';
       }).join("");
       $("#app").html(layout("projects",
         '<ol class="breadcrumb"><li class="active">答题卡</li></ol>' +
         '<div class="panel-card"><div class="toolbar"><a href="javascript:;" id="btn-add-sheet">＋ 创建新的答题卡</a></div>' +
         '<div style="padding:0 16px 16px;"><table class="table table-bordered table-striped text-center"><thead><tr>' +
-        ["考试项目", "科目", "试卷名称", "题目数", "满分", "纸张大小", "题卡布局", "操作"].map(function (h) { return "<th class='text-center'>" + h + "</th>"; }).join("") +
+        ["考试项目", "科目", "试卷名称", "题目数", "满分", "纸张大小", "页面布局", "操作"].map(function (h) { return "<th class='text-center'>" + h + "</th>"; }).join("") +
         "</tr></thead><tbody>" + (rows || '<tr><td colspan="8">暂无答题卡</td></tr>') + "</tbody></table></div></div>" +
         modal("m-sheet", "创建答题卡",
           '<div class="form-group"><label>考试项目</label><select class="form-control" id="f-sh-exam">' + optionHtml(examRes.data, "id", "name", query.examId) + "</select></div>" +
           '<div class="form-group"><label>考试科目</label><select class="form-control" id="f-sh-sub">' + optionHtml(boot.subjects, "id", "name", query.subjectId) + "</select></div>" +
           '<div class="form-group"><label>试卷名称</label><input class="form-control" id="f-sh-name"></div>' +
           '<div class="form-group"><label>纸张大小</label><select class="form-control" id="f-sh-size"><option>A4</option><option>A3</option><option>B4</option><option>8开</option><option>16开</option><option>A5</option></select></div>' +
-          '<div class="form-group"><label>题卡布局</label><select class="form-control" id="f-sh-layout"><option>两栏</option><option>三栏</option></select></div>' +
-          '<div class="checkbox"><label><input type="checkbox" id="f-sh-secret" checked> 密封线</label></div>'
+          '<div class="form-group"><label>页面布局</label><select class="form-control" id="f-sh-layout"><option value="两栏">一面两页</option><option value="三栏">一面三页</option></select></div>'
         )
       ));
       function subjectOptions() {
@@ -479,8 +478,16 @@
     $.when(api("/api/sheets"), ensureBoot()).then(function (res, boot) {
       var sheet = res.data.find(function (s) { return s.id === id; });
       if (!sheet) return toast("答题卡不存在", "error");
-      $("#app").html(layout("sheets", '<section id="studio"></section>'));
-      SheetStudio.open(sheet, boot, api, toast);
+      const record = new URLSearchParams(location.hash.split('?')[1] || '').get('record') === '1';
+      if (record) {
+        $('#app').html(layout('sheets', '<section id="studio"></section>'));
+        SheetStudio.open(sheet, boot, api, toast);
+        return;
+      }
+      if (sheet.draft && !sheet.locked && confirm('此卡有未发布的草稿。继续编辑草稿？取消则打开正式版。')) {
+        Object.assign(sheet, sheet.draft);
+      }
+      SheetDesigner.open(sheet, boot, api, toast);
     });
   }
 
@@ -733,7 +740,7 @@
     });
     $(document).on("click.yyj", "#btn-add-sheet", function () { $("#m-sheet").modal("show"); });
     $(document).on("click.yyj", "#m-sheet-ok", function () {
-      api("/api/sheets", { method: "POST", body: { examId: $("#f-sh-exam").val(), subjectId: $("#f-sh-sub").val(), name: $("#f-sh-name").val() || "答题卡", paperSize: $("#f-sh-size").val(), layout: $("#f-sh-layout").val(), secretLine: $("#f-sh-secret").is(":checked") } }).then(function (r) {
+      api("/api/sheets", { method: "POST", body: { examId: $("#f-sh-exam").val(), subjectId: $("#f-sh-sub").val(), name: $("#f-sh-name").val() || "答题卡", paperSize: $("#f-sh-size").val(), layout: $("#f-sh-layout").val(), secretLine: false } }).then(function (r) {
         closeModals();
         toast("答题卡已创建");
         go("/sheet/" + r.data.id);

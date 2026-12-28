@@ -2,7 +2,7 @@ const SheetStudio = (() => {
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const url = (id,page) => "/api/documents/" + id + "/" + page;
   const types = ["单选题","多选题","判断题","填空题","简答题","解答题","计算题","阅读理解","作文","写作","翻译题","实验题","选择题"];
-  const sizes = { A4:[210,297], A3:[297,420], B4:[250,353], "8开":[270,390], "16开":[195,270], A5:[148,210] };
+  const sizes = { A4:[210,297], A3:[297,420], B4:[250,353], B5:[176,250], "8K":[270,390], "8开":[270,390], "16开":[195,270], A5:[148,210] };
   function defaults(q, kind) {
     const objective = /选择|单选|多选|判断/.test(kind);
     return Object.assign(q, {qType:kind, type:objective?"客观题":"主观题", options:kind==="判断题"?"A,B":"A,B,C,D",
@@ -317,6 +317,67 @@ const SheetStudio = (() => {
     setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   }
 
+  function arrangeSmart(sheet,width,height) {
+    const cols={"单栏":1,"两栏":2,"三栏":3}[sheet.layout] || 1;
+    const marginX=10, gap=4, footer=12, mark=7;
+    const colWidth=(width-2*marginX-(cols-1)*gap)/cols;
+    const headerH=78;
+    const warnH=8;
+    const objectives=sheet.questions.filter(q=>q.type==="客观题").sort((a,b)=>a.no-b.no);
+    const essays=sheet.questions.filter(essay);
+    const subjectives=sheet.questions.filter(q=>q.type!=="客观题" && !essay(q)).sort((a,b)=>a.no-b.no);
+    sheet.questions=[...objectives,...subjectives,...essays];
+    let col=0, page=0;
+    const topOf=(p,c)=>mark+4+(p===0 && c===0 ? headerH : warnH);
+    let y=topOf(0,0);
+    function advance(h) {
+      if (y+h>height-footer) {
+        if (++col===cols) {page++;col=0;}
+        y=topOf(page,col);
+      }
+    }
+    function place(q,h,wScale=1,xOffset=0) {
+      advance(h);
+      const x=marginX+col*(colWidth+gap)+xOffset*colWidth;
+      q.region={page,x:x/width,y:y/height,w:(colWidth*wScale)/width,h:h/height};
+      y+=h+1.2;
+    }
+    if (objectives.length) {
+      const rowH=6.2;
+      const left=[], right=[];
+      objectives.forEach((q,i)=>(i%2===0?left:right).push(q));
+      const startPage=page, startCol=col, startY=y;
+      left.forEach(q=>place(q,rowH,0.48,0));
+      const endY=y, endCol=col, endPage=page;
+      page=startPage; col=startCol; y=startY;
+      right.forEach(q=>place(q,rowH,0.48,0.52));
+      if (endPage>page || (endPage===page && endCol>col) || (endPage===page && endCol===col && endY>y)) {
+        page=endPage; col=endCol; y=Math.max(y,endY);
+      }
+      y+=3;
+    }
+    for (const q of subjectives) {
+      const lines=q.lines||6;
+      const h=Math.min(height-footer-topOf(page,col)-2, 8+6.2*lines);
+      place(q,h);
+    }
+    for (const q of essays) {
+      if (y>topOf(page,col)+10) {
+        if (++col===cols) {page++;col=0;}
+        y=topOf(page,col);
+      }
+      const avail=height-footer-y;
+      const h=Math.max(120, avail);
+      const span=Math.max(1, cols-col);
+      q.lines=Math.min(28, Math.max(20, Math.round((h-16)/7)));
+      q.region={page,x:(marginX+col*(colWidth+gap))/width,y:y/height,
+        w:(colWidth*span+(span-1)*gap)/width,h:Math.min(h,height-footer-y)/height};
+      page++; col=0; y=topOf(page,col);
+    }
+    const count=Math.max(1, ...sheet.questions.map(q=>(q.region?.page??0)+1));
+    return Array.from({length:count},()=>({width,height}));
+  }
+
   function arrange(sheet) {
     const [width,height]=dimensions(sheet);
     if (sheet.background) return (sheet.proofPages || sheet.pages).map(p=>{
@@ -326,6 +387,11 @@ const SheetStudio = (() => {
       const rw=a*ratio/w,rh=b*ratio/h;
       return {width:w,height:h,fit:{x:(1-rw)/2,y:(1-rh)/2,w:rw,h:rh}};
     });
+    if (sheet.smartTemplate!==false) {
+      const pages=arrangeSmart(sheet,width,height);
+      if(sheet.autoFill) fillColumns(sheet.questions.filter(q=>!essay(q) && q.type!=="客观题"),height);
+      return pages;
+    }
     const cols={"单栏":1,"两栏":2,"三栏":3}[sheet.layout] || 1;
     const colWidth=(width-22-(cols-1)*5)/cols;
     let col=0,page=0,y=32;
@@ -393,22 +459,44 @@ const SheetStudio = (() => {
     return `<svg width="100%" height="100%">${marks}</svg>`;
   }
 
-  function block(q,p) {
+  function block(q,p,smart) {
     const objective=q.type==="客观题";
+    if (smart && objective) {
+      const opts=q.options.split(",").map((o,i)=>`<span>[${q.qType==="判断题"?["√","×"][i]:esc(o)}]</span>`).join("");
+      return `<div class="response obj-line"><b>${q.no}</b> ${opts}</div>`;
+    }
+    if (smart && /作文|写作/.test(q.qType)) {
+      return `<b>${q.no}.（${q.score}分）</b><div class="essay-title">题目：<i></i></div><div class="response">${writingArea(q,p)}</div><div class="essay-marks"><span>600</span><span>800</span></div>`;
+    }
     const body=objective ? q.options.split(",").map((o,i)=>`<span>〔${q.qType==="判断题"?["√","×"][i]:esc(o)}〕</span>`).join("") :
       writingArea(q,p);
-    return `<b>${q.no}. ${esc(q.qType)}（${q.score} 分）</b><div class="response">${body}</div>`;
+    const title=smart && !objective ? `${q.no}.（${q.score}分）` : `${q.no}. ${esc(q.qType)}（${q.score} 分）`;
+    return `<b>${title}</b><div class="response">${body}</div>`;
+  }
+  function templateChrome(s,p,i) {
+    const cols={"单栏":1,"两栏":2,"三栏":3}[s.layout] || 1;
+    const marks=[0,1].flatMap(top=>[0,1].map(left=>`<i class="pos-mark" style="${top?"bottom":"top"}:calc(3.2 * var(--mm));${left?"right":"left"}:calc(3.2 * var(--mm))"></i>`)).join("");
+    const mid=Array.from({length:cols-1},(_,k)=>k+1).flatMap(k=>[
+      `<i class="pos-mark mid" style="top:calc(3.2 * var(--mm));left:${(k/cols)*100}%"></i>`,
+      `<i class="pos-mark mid" style="bottom:calc(3.2 * var(--mm));left:${(k/cols)*100}%"></i>`
+    ]).join("");
+    const frames=Array.from({length:cols},(_,k)=>`<div class="col-frame" style="left:${(10+k*((p.width-20-(cols-1)*4)/cols+4))/p.width*100}%;width:${((p.width-20-(cols-1)*4)/cols)/p.width*100}%"><em>请在各题目的答题区域内作答，超出黑色矩形边框限定区域的答案无效！</em><small>第${i*cols+k+1}页</small></div>`).join("");
+    const obj=s.questions.filter(q=>q.type==="客观题");
+    const objTotal=obj.reduce((n,q)=>n+q.score,0);
+    const header=i===0?`<div class="exam-header"><strong>${esc(s.name)}</strong><div class="id-row"><label>姓名</label>${"<u></u>".repeat(8)}</div><div class="id-row"><label>准考证号</label>${"<u></u>".repeat(12)}</div><div class="header-tools"><div class="barcode">贴条形码区</div><div class="sample"><b></b>正确填涂<span>贴缺考标识</span></div></div><div class="notes"><b>注意事项</b><p>1.答题前填写姓名、准考证号，并贴好条形码。</p><p>2.选择题用2B铅笔填涂；非选择题用黑色签字笔作答。</p><p>3.在答题区域内作答，超出边框无效。</p><p>4.保持卡面清洁，考试结束一并上交。</p></div>${obj.length?`<div class="vol">第Ⅰ卷共${objTotal}分（请用2B铅笔填涂）</div><div class="vol2">第Ⅱ卷（请在各试题的答题区内作答）</div>`:""}</div>`:"";
+    return marks+mid+frames+header;
   }
   function paper(s,p,i,selected) {
+    const smart=!s.background && s.smartTemplate!==false;
     const header=s.background?`<img draggable="false" src="${url(s.autoFill && s.fillPages?.[i]?.moves?.length?s.fillId:s.proof||s.background,i)}" style="position:absolute;left:${100*p.fit.x}%;top:${100*p.fit.y}%;width:${100*p.fit.w}%;height:${100*p.fit.h}%">`:
-      `<header><strong>${esc(s.name)}</strong><small>班级 __________　姓名 __________　考号 __________________　 第 ${i+1} 页</small></header>${s.secretLine?'<aside>密　封　线</aside>':""}`;
+      smart?templateChrome(s,p,i):`<header><strong>${esc(s.name)}</strong><small>班级 __________　姓名 __________　考号 __________________　 第 ${i+1} 页</small></header>`;
     const regions=s.questions.map((q,j)=>{
       const r=q.region;
       if (!r || r.page!==i) return "";
       const draw=!s.background || q.replace;
-      return `<div data-index="${j}" class="zone ${draw?"ink":"outline"} ${selected===j?"chosen":""}" style="left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%">${draw?block(q,p):`<em>${q.no}</em>`}</div>`;
+      return `<div data-index="${j}" class="zone ${draw?"ink":"outline"} ${selected===j?"chosen":""} ${smart&&q.type==="客观题"?"obj":""} ${smart&&/作文|写作/.test(q.qType)?"essay":""}" style="left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%">${draw?block(q,p,smart):`<em>${q.no}</em>`}</div>`;
     }).join("");
-    return `<div class="yy-page" style="aspect-ratio:${p.width}/${p.height};--mm:${100/p.width}cqw">${header}${regions}</div>`;
+    return `<div class="yy-page ${smart?"smart":""}" style="aspect-ratio:${p.width}/${p.height};--mm:${100/p.width}cqw">${header}${regions}</div>`;
   }
 
   function open(s,boot,api,toast) {
@@ -429,15 +517,14 @@ const SheetStudio = (() => {
     const options=(items,current)=>items.map(item=>`<option ${item===current?"selected":""}>${esc(item)}</option>`).join("");
     root.innerHTML=`<div class="st-top"><a href="#/exam/${s.examId}">‹ 考试详情</a>
       <input id="title" aria-label="名称" maxlength="80" value="${esc(s.name)}"><small id="status">已保存</small>
-      ${buttons([["blank","新建空白"],["card","导入答题卡"],["source","导入试卷"],["export","导出 PDF"],["print","预览打印"],["draft","保存草稿"],["save","保存答题卡"]])}
+      <span class="st-zoom"><span id="zoom-value">100%</span><input id="zoom" type="range" min="80" max="240" step="10" value="100" aria-label="缩放" title="缩放左边内容"><button type="button" id="zoom-reset">默认</button></span>${buttons([["card","导入答题卡"],["source","导入试卷"],["export","导出 PDF"],["print","预览打印"],["draft","保存草稿"],["save","保存答题卡"]])}
       <input type="file" hidden accept=".doc,.docx,.pdf" id="file"></div>
       <div class="st-body"><section class="st-side"><h4>布局设置</h4>
       <div class="st-row"><select aria-label="纸张" id="size"></select>
       <select aria-label="方向" id="direction"><option>纵向</option><option>横向</option></select><span id="measure"></span></div>
       <div class="st-row" id="wordTools" hidden><button id="editText">编辑 Word 文字</button><button id="proof">校准底图</button></div>
       <div id="engine"></div><div class="st-row">
-      <select aria-label="每面栏数" id="layout">${options(["单栏","两栏","三栏"],s.layout)}</select>
-      <label><input id="seal" type="checkbox" ${s.secretLine?"checked":""}> 密封线</label></div>
+      <select aria-label="每面栏数" id="layout">${options(["单栏","两栏","三栏"],s.layout)}</select></div>
       <div class="fill-control">
         <label for="autoFill">自适应填充<input type="checkbox" role="switch" id="autoFill" aria-describedby="fillHint"></label>
         <small id="fillHint"></small>
@@ -447,7 +534,6 @@ const SheetStudio = (() => {
       <div class="st-row"><input list="kinds" aria-label="新增题型" id="kind" value="单选题"><input type="number" id="count" aria-label="数量" value="1" min="1" max="100"><button id="add">＋ 添加</button></div>
       <div id="stats"></div><div id="items"></div><div id="edit"></div></section>
       <section class="st-view"><div class="st-row">${buttons([["prev","‹"],["next","›"]])}<b id="num"></b>
-      <input id="zoom" type="range" min="80" max="240" step="10" value="100" aria-label="缩放">
       <button id="clean">查看原版</button><button id="reference">查看原卷</button><span id="hint"></span></div>
       <div id="desk"></div></section></div><dialog id="modal"></dialog>`;
     const modal=$("#modal");
@@ -499,7 +585,7 @@ const SheetStudio = (() => {
       $("#proof").textContent=s.proof?"取消校准":"校准底图";
       $("#engine").textContent=s.proof?"已使用校准 PDF。文字重新排版后需要再次校准。":
         meta?.engine==="LibreOffice"?"兼容排版 · 请核对浮动框。可用 Word 导出的 PDF 校准。":meta?.engine || "";
-      for (const key of ["layout","seal"]) $("#"+key).disabled=!!s.background;
+      for (const key of ["layout","seal"]) if ($("#"+key)) $("#"+key).disabled=!!s.background;
       $("#hint").textContent=s.background?"选中左侧题目，在底图拖框定位或重画":"点击题块编辑";
       $("#desk").innerHTML=paper(s,pages[page],page,selected);
       $(".yy-page").style.width=zoom+"%";
@@ -596,7 +682,7 @@ const SheetStudio = (() => {
       if(s.background) refit(list,pages,arrange(s));
       change();refresh();
     };
-    for (const [key,prop] of [["layout","layout"],["seal","secretLine"]])
+    for (const [key,prop] of [["layout","layout"]])
       $("#"+key).onchange=e=>{s[prop]=key==="seal"?e.target.checked:e.target.value;change();refresh(true);};
     $("#edit").onchange=e=>{
       const q=list[selected], el=e.target,k=el.dataset.k;
@@ -622,7 +708,9 @@ const SheetStudio = (() => {
       const zone=e.target.closest(".zone");
       if ((!s.background || s.locked) && zone) {selected=+zone.dataset.index;refresh();}
     };
-    $("#zoom").oninput=e=>{zoom=e.target.value;$(".yy-page").style.width=zoom+"%";};
+    const syncZoomLabel=()=>{if($("#zoom-value"))$("#zoom-value").textContent=zoom+"%";};
+    $("#zoom").oninput=e=>{zoom=e.target.value;$(".yy-page").style.width=zoom+"%";syncZoomLabel();};
+    $("#zoom-reset").onclick=()=>{zoom=100;$("#zoom").value=100;if($("#zoom-value"))$("#zoom-value").textContent="100%";const page=$(".yy-page");if(page)page.style.width="100%";syncZoomLabel();};
     $("#prev").onclick=()=>{page--;refresh();};
     $("#next").onclick=()=>{page++;refresh();};
     $("#add").onclick=()=>{
@@ -665,12 +753,18 @@ const SheetStudio = (() => {
       s.source=source?.id || null;
       s.sourcePages=source?.pages || null;
       s.questions=list=questions;
+      if (!card && s.smartTemplate!==false) {
+        const hasEssay=questions.some(q=>/作文|写作/.test(q.qType));
+        const objectives=questions.filter(q=>q.type==="客观题").length;
+        if (hasEssay && objectives>=5) {
+          s.paperSize="A3"; s.layout="三栏"; s.landscape=true;
+        }
+      }
       page=selected=0;
-      zoom=100;$("#zoom").value=100;
+      zoom=100;$("#zoom").value=100;if($("#zoom-value"))$("#zoom-value").textContent="100%";
       $("#desk").scrollTo(0,0);
       change();refresh();
     }
-    $("#blank").onclick=()=>{if(confirm("清空当前草稿？保存后会替换原答题卡。"))reset(null,false,[]);};
     for(const mode of ["card","source"]) $("#"+mode).onclick=()=>{
       const file=$("#file");
       file.accept=".doc,.docx,.pdf";

@@ -1,5 +1,5 @@
 node_modules/
-data/db.json
+data/db.json*
 .DS_Store
 *.log
 .env
@@ -12,3 +12,9 @@ data/documents/
 data/word-engine.json
 *.doc
 __pycache__/
+
+_bak_*/
+_verify_*/
+*.zip
+推送更新.bat
+webhuman-shots/
