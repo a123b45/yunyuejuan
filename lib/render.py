@@ -55,6 +55,11 @@ with pymupdf.open(pdf, filetype="pdf") as doc:
                     lines.append([text[:500], round(box.x0 / rect.width, 5), round(box.y0 / rect.height, 5),
                                   round(box.width / rect.width, 5), round(box.height / rect.height, 5)])
         boxes = []
+        fills = []
+        for item in page.get_drawings():
+            r = item["rect"] * page.rotation_matrix
+            if item["type"] in ("f", "fs") and 1 < r.width < rect.width * .08 and 1 < r.height < rect.height * .08:
+                fills.append([round(r.x0 / rect.width, 5), round(r.y0 / rect.height, 5), round(r.width / rect.width, 5), round(r.height / rect.height, 5)])
         for item in page.get_drawings():
             r = item["rect"] * page.rotation_matrix
             if r.height < 1 and r.width > rect.width*.045 and rect.contains(r):
@@ -62,6 +67,6 @@ with pymupdf.open(pdf, filetype="pdf") as doc:
             if item["type"] != "f" and rect.width * .11 < r.width < rect.width * .99 and r.height > rect.height * .035 and rect.contains(r):
                 boxes.append([r.x0 / rect.width, r.y0 / rect.height, r.width / rect.width, r.height / rect.height])
         mm = f"{rect.width * 25.4 / 72:.2f}mm {rect.height * 25.4 / 72:.2f}mm"
-        pages.append(dict(columns=columns or infer_columns(boxes), rules=rules[:1500], engine=engine, kind=kind, mm=mm, width=image.width, height=image.height, lines=lines[:1500], boxes=boxes[:1000]))
+        pages.append(dict(columns=columns or infer_columns(boxes), rules=rules[:1500], engine=engine, kind=kind, mm=mm, width=image.width, height=image.height, lines=lines[:1500], boxes=boxes[:1000], fills=fills[:500]))
 (target / "pages.json").write_text(json.dumps([{k:p[k] for k in ("columns", "engine", "kind", "width", "height", "mm")} for p in pages]))
 print(json.dumps(pages))

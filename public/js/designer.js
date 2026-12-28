@@ -270,6 +270,7 @@ const SheetDesigner = (() => {
       html += '<div class="cn-essay-title"><span class="cn-essay-label">题目：</span><i></i><span class="cn-essay-label cn-essay-label-spacer" aria-hidden="true">题目：</span></div>';
     }
     if (q.showLines !== false) {
+      html += '<div class="cn-essay-grid">';
       var pageCols = chineseEssayPageColsList(q);
       var chunks = chineseEssayChunks(q);
       var count = 0;
@@ -304,6 +305,7 @@ const SheetDesigner = (() => {
         }
       }
       if (!endedWithSeparator) html += '<div class="cn-essay-gap cn-essay-bottom' + (fitRows ? " fit" : "") + '"></div>';
+      html += "</div>";
     }
     return html + "</div>";
   }
@@ -479,7 +481,7 @@ const SheetDesigner = (() => {
       var digits = Number(sheet.examNoDigits) || 8;
       var boxes = "";
       for (var i = 0; i < digits; i++) boxes += "<i></i>";
-      var examTitle = sheet.examName || sheet.name || "答题卡";
+      var examTitle = sheet.sheetTitle || sheet.examName || sheet.name || "答题卡";
       var subTitle = (sheet.subjectName || "") + "答题卡" + (sheet.abPaper ? "　A卷" : "");
       return '<h2 class="asheet-title-lcr"><span>' + examTitle + "</span><span>" + subTitle + "</span></h2>" +
         '<div class="asheet-head asheet-head-lcr">' +
@@ -506,7 +508,7 @@ const SheetDesigner = (() => {
       var sampleDigits = Number(sheet.examNoDigits) || 8;
       var sampleBoxes = "";
       for (var n = 0; n < sampleDigits; n++) sampleBoxes += "<i></i>";
-      var sampleTitle = sheet.examName || sheet.name || "答题卡";
+      var sampleTitle = sheet.sheetTitle || sheet.examName || sheet.name || "答题卡";
       if (sheet.subjectName && sampleTitle.indexOf(sheet.subjectName) < 0) sampleTitle += sheet.subjectName;
       if (sampleTitle.indexOf("答题卡") < 0) sampleTitle += "答题卡";
       if (sheet.abPaper) sampleTitle += "　A卷";
@@ -535,7 +537,7 @@ const SheetDesigner = (() => {
       "</div>";
     }
     if (sheetHeaderStyle(sheet) === "手写条码") {
-      var handTitle = sheet.examName || sheet.name || "答题卡";
+      var handTitle = sheet.sheetTitle || sheet.examName || sheet.name || "答题卡";
       return '<div class="asheet-head-hand">' +
         '<div class="asheet-hand-title">' + handTitle + (sheet.abPaper ? "　A卷" : "") + "</div>" +
         '<div class="asheet-hand-card">答题卡</div>' +
@@ -548,7 +550,7 @@ const SheetDesigner = (() => {
         "</div>" +
       "</div>";
     }
-    return "<h2>" + (sheet.name || "答题卡") + (sheet.abPaper ? "　A卷" : "") + "</h2>" +
+    return "<h2>" + escHtml(sheet.sheetTitle || sheet.name || "答题卡") + (sheet.abPaper ? "　A卷" : "") + "</h2>" +
       '<div class="asheet-head">' +
         '<div class="asheet-notice"><b>注意事项</b><p>1. 答题前，考生先将自己的姓名、班级、考场、座号填写清楚。</p><p>2. 客观题必须使用2B铅笔填涂，修改时用橡皮擦干净。</p><p>3. 主观题必须使用黑色签字笔书写。</p><p>4. 保持卡面清洁，不要折叠、弄破。</p>' +
 
@@ -733,7 +735,9 @@ const SheetDesigner = (() => {
         blanks: blanks,
         scores: fillPartScores(src[i], blanks, fallback),
         joiner: src[i] && src[i].joiner != null ? String(src[i].joiner) : "",
-        extraLines: clampNum(src[i] && src[i].extraLines, 0, 12, 0)
+        extraLines: clampNum(src[i] && src[i].extraLines, 0, 12, 0),
+        gridCount: clampNum(src[i] && src[i].gridCount, 1, 30, 1),
+        blankStyle: src[i] && src[i].blankStyle === "方格" ? "方格" : "横线"
       });
     }
     return out;
@@ -758,9 +762,19 @@ const SheetDesigner = (() => {
   function fillPartPreviewHtml(part) {
     var blanks = clampNum(part && part.blanks, 1, 8, 1);
     var extra = clampNum(part && part.extraLines, 0, 12, 0);
+    var box = part && part.blankStyle === "方格";
+    var gridCount = clampNum(part && part.gridCount, 1, 30, 1);
+    if (box) {
+      var boxLine = '<div class="q-fill-part-preview-line q-fill-part-preview-boxes">示例：' + escHtml(part && part.prefix || "");
+      for (var b = 0; b < blanks; b++) {
+        if (b > 0 && part && part.joiner) boxLine += escHtml(part.joiner);
+        for (var g = 0; g < gridCount; g++) boxLine += '<i class="q-fill-preview-box"></i>';
+      }
+      return boxLine + "</div>";
+    }
     var line = escHtml(part && part.prefix || "");
-    for (var b = 0; b < blanks; b++) {
-      if (b > 0 && part && part.joiner) line += escHtml(part.joiner);
+    for (var b2 = 0; b2 < blanks; b2++) {
+      if (b2 > 0 && part && part.joiner) line += escHtml(part.joiner);
       line += "______";
     }
     var html = '<div class="q-fill-part-preview-line">示例：' + (line || "______") + "</div>";
@@ -775,14 +789,22 @@ const SheetDesigner = (() => {
       prefix: part && part.prefix || "",
       blanks: blanks,
       joiner: part && part.joiner || "",
-      extraLines: part && part.extraLines || 0
+      extraLines: part && part.extraLines || 0,
+      gridCount: clampNum(part && part.gridCount, 1, 30, 1),
+      blankStyle: part && part.blankStyle === "方格" ? "方格" : "横线"
     };
+    var box = preview.blankStyle === "方格";
     return '<div class="q-fill-part' + (blanks >= 2 ? " multi" : "") + '"><div class="q-fill-part-line">' +
       '<label>前缀</label><input class="form-control input-sm q-fill-prefix" value="' + escAttr(preview.prefix) + '">' +
       '<label>填空</label><input class="form-control input-sm q-gen-no q-fill-part-blanks" value="' + blanks + '"><label>处</label>' +
       '<span class="q-fill-part-scores">' + fillPartScoreHtml(scores) + "</span>" +
-      '<span class="q-fill-part-tail"><label>间隔</label><input class="form-control input-sm q-fill-joiner" value="' + escAttr(preview.joiner) + '">' +
-      '<label>续行</label><input class="form-control input-sm q-gen-no q-fill-extra" value="' + preview.extraLines + '"></span></div>' +
+      '<span class="q-fill-part-tail"><label>填空方式</label><select class="form-control input-sm q-fill-part-style">' +
+      '<option value="横线"' + (preview.blankStyle === "横线" ? " selected" : "") + '>横线</option>' +
+      '<option value="方格"' + (preview.blankStyle === "方格" ? " selected" : "") + '>方格</option></select>' +
+      '<label>间隔</label><input class="form-control input-sm q-fill-joiner" value="' + escAttr(preview.joiner) + '">' +
+      '<span class="q-fill-extra-field"' + (box ? ' style="display:none"' : "") + '><label>续行</label><input class="form-control input-sm q-gen-no q-fill-extra" value="' + preview.extraLines + '"></span>' +
+      '<span class="q-fill-grid-field"' + (box ? "" : ' style="display:none"') + '><label>方格数量</label><input class="form-control input-sm q-gen-no q-fill-grid-count" value="' + preview.gridCount + '"></span>' +
+      '</span></div>' +
       '<div class="q-fill-part-preview">' + fillPartPreviewHtml(preview) + "</div></div>";
   }
 
@@ -795,11 +817,20 @@ const SheetDesigner = (() => {
       blanks: blanks,
       scores: fillPartScores({ scores: scores }, blanks, 5),
       joiner: String($part.find(".q-fill-joiner").val() || ""),
-      extraLines: clampNum($part.find(".q-fill-extra").val(), 0, 12, 0)
+      extraLines: clampNum($part.find(".q-fill-extra").val(), 0, 12, 0),
+      gridCount: clampNum($part.find(".q-fill-grid-count").val(), 1, 30, 1),
+      blankStyle: String($part.find(".q-fill-part-style").val() || "横线") === "方格" ? "方格" : "横线"
     };
   }
 
+  function syncFillPartFields($part) {
+    var box = String($part.find(".q-fill-part-style").val() || "横线") === "方格";
+    $part.find(".q-fill-extra-field").toggle(!box);
+    $part.find(".q-fill-grid-field").toggle(box);
+  }
+
   function syncFillPartPreview($part) {
+    syncFillPartFields($part);
     $part.find(".q-fill-part-preview").html(fillPartPreviewHtml(readFillPart($part)));
   }
 
@@ -839,14 +870,28 @@ const SheetDesigner = (() => {
       html += '<div class="fill-custom-line">';
       if (idx === 0) html += '<b>' + q.no + '.</b><small class="sub-score">(' + (Number(q.score) || 0) + "分)</small>";
       if (part.prefix) html += '<span class="fill-prefix">' + escHtml(part.prefix) + "</span>";
-      for (var b = 0; b < part.blanks; b++) {
-        if (b > 0 && part.joiner) html += '<span class="fill-joiner">' + escHtml(part.joiner) + "</span>";
-        html += '<i class="fill-blank"></i>';
+      if (part.blankStyle === "方格") {
+        var boxCount = clampNum(part.gridCount, 1, 30, 1);
+        for (var b = 0; b < part.blanks; b++) {
+          if (b > 0 && part.joiner) html += '<span class="fill-joiner">' + escHtml(part.joiner) + "</span>";
+          for (var g = 0; g < boxCount; g++) html += '<i class="fill-blank fill-box"></i>';
+        }
+      } else {
+        for (var b2 = 0; b2 < part.blanks; b2++) {
+          if (b2 > 0 && part.joiner) html += '<span class="fill-joiner">' + escHtml(part.joiner) + "</span>";
+          html += '<i class="fill-blank"></i>';
+        }
       }
       html += "</div>";
-      for (var e = 0; e < part.extraLines; e++) html += '<i class="fill-blank fill-extra"></i>';
+      if (part.blankStyle !== "方格") {
+        for (var e = 0; e < part.extraLines; e++) html += '<i class="fill-blank fill-extra"></i>';
+      }
     });
     return html + "</div>";
+  }
+
+  function fillCustomHasGrid(q) {
+    return fillParts(q).some(function (part) { return part.blankStyle === "方格"; });
   }
 
   function fillPartsEditorHtml(item) {
@@ -1098,6 +1143,67 @@ const SheetDesigner = (() => {
     return normalizeSheetInserts(sheet && sheet.inserts);
   }
 
+  function normalizeFreeOffsets(map) {
+    if (!map || typeof map !== "object" || Array.isArray(map)) return {};
+    var out = {};
+    Object.keys(map).forEach(function (key) {
+      var raw = map[key];
+      if (!raw || typeof raw !== "object") return;
+      var x = Math.round(Number(raw.x) || 0);
+      var y = Math.round(Number(raw.y) || 0);
+      if (!x && !y) return;
+      out[String(key)] = { x: x, y: y };
+    });
+    return out;
+  }
+
+  function sheetFreeOffsets(sheet) {
+    return normalizeFreeOffsets(sheet && sheet.freeOffsets);
+  }
+
+  function ensureSheetDragKeys(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll(".asheet h2, h2.asheet-title-lcr, h2.asheet-sample-title, .asheet-hand-title"), function (el) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "title");
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".asheet-foot-tip"), function (el, i) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "text:foot-tip:" + i);
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".asheet-notice p, .asheet-sample-notice p"), function (el, i) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "text:notice:" + i);
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".asheet-sec-title"), function (el) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "text:sec-title:" + String(el.getAttribute("data-nos") || ""));
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".asheet-sec"), function (el) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "sec:" + String(el.getAttribute("data-sec-nos") || ""));
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".choice-item, .blank-item, .sub-item"), function (el) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "q:" + String(el.getAttribute("data-no") || ""));
+    });
+    Array.prototype.forEach.call(root.querySelectorAll(".sheet-insert"), function (el) {
+      if (!el.getAttribute("data-drag-key")) el.setAttribute("data-drag-key", "insert:" + String(el.getAttribute("data-insert-id") || ""));
+    });
+  }
+
+  function applyFreeOffsetsHtml(html, sheet) {
+    if (!html) return html;
+    var offsets = sheetFreeOffsets(sheet);
+    var wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    ensureSheetDragKeys(wrap);
+    Array.prototype.forEach.call(wrap.querySelectorAll("[data-drag-key]"), function (el) {
+      el.classList.add("drag-unit");
+      var key = String(el.getAttribute("data-drag-key") || "");
+      var off = offsets[key];
+      if (!off) return;
+      el.style.position = "relative";
+      el.style.left = off.x + "px";
+      el.style.top = off.y + "px";
+    });
+    return wrap.innerHTML;
+  }
+
   function insertQuestionStartsHere(q) {
     return !q.continued;
   }
@@ -1326,7 +1432,7 @@ const SheetDesigner = (() => {
           html += '<div class="blank-grid">';
           g.items.forEach(function (q) {
             html += insertAnchorHtml(q, "before");
-            html += '<div class="blank-item cols-' + (q.fillCustom ? 1 : fillItemCols(q)) + (q.fillCustom ? " fill-custom-item" : "") + '" data-no="' + q.no + '">' +
+            html += '<div class="blank-item cols-' + (q.fillCustom ? 1 : fillItemCols(q)) + (q.fillCustom ? " fill-custom-item" + (fillCustomHasGrid(q) ? " fill-grid-item" : "") : "") + '" data-no="' + q.no + '">' +
               (q.fillCustom ? fillCustomHtml(q) : "<b>" + q.no + ".</b>" + fillBlankHtml(q)) +
               qHoverBar(q.no) + "</div>";
             html += insertAnchorHtml(q, "after");
@@ -1436,7 +1542,7 @@ const SheetDesigner = (() => {
         footHtml +
       "</div>" +
     "</div></div>";
-    return applySheetInsertsHtml(pageHtml, sheet);
+    return applyFreeOffsetsHtml(applySheetInsertsHtml(pageHtml, sheet), sheet);
   }
 
   var sheetView = null;
@@ -1461,7 +1567,165 @@ const SheetDesigner = (() => {
     return sheetView;
   }
 
-  function sheetPreviewHtml(sheet) {
+    function sheetExportHtml(sheet) {
+    var spec = applySheetPageMetrics(sheet);
+    var pages = sheetQuestionPages(sheet.questions || [], sheet);
+    var panels = Math.max(1, spec.panels || 1);
+    var pageGap = clampNum(sheet.pageGap, 0, 200, 16);
+    var html = "";
+    for (var s = 0; s < Math.max(pages.length, 1); s += panels) {
+      var sidePages = "";
+      for (var p = 0; p < panels; p++) {
+        var idx = s + p;
+        if (idx < pages.length) sidePages += sheetPageHtml(sheet, pages[idx], idx, pages.length);
+        else sidePages += sheetBlankPanelHtml(sheet);
+      }
+      html += '<div class="asheet-side"><div class="asheet-side-pages">' + sidePages + "</div>" + cornerMarkHtml(sheet) + "</div>";
+    }
+    return '<div class="asheet-spread" data-page-fill="' + (sheetPageFill(sheet.pageFill) ? "1" : "0") + '"><div class="asheet-pages multi" style="gap:' + pageGap + 'px;--sheet-page-gap:' + pageGap + 'px;--sheet-margin-h:' + spec.padX + 'px">' + html + "</div></div>";
+  }
+
+  function designerPdfFileName(sheet) {
+    return String((sheet && sheet.name) || "答题卡").replace(/[\\/:*?"<>|]/g, "_").replace(/\.pdf$/i, "") + ".pdf";
+  }
+
+  function downloadDesignerPdfBlob(blob, filename) {
+    var done = function () {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+    };
+    if (typeof SheetStudio !== "undefined" && SheetStudio.choosePdf && SheetStudio.savePdf) {
+      return SheetStudio.choosePdf(filename).then(function (handle) {
+        return SheetStudio.savePdf(blob, filename, handle);
+      }).catch(function (e) {
+        if (e && e.name === "AbortError") return;
+        done();
+      });
+    }
+    done();
+    return Promise.resolve();
+  }
+
+  function showDesignerPdfPreview(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var modal = document.getElementById("designer-pdf-modal");
+    if (!modal) {
+      modal = document.createElement("dialog");
+      modal.id = "designer-pdf-modal";
+      modal.className = "designer-pdf-modal";
+      document.body.appendChild(modal);
+    }
+    modal.innerHTML = '<div class="designer-pdf-modal-bar"><b>PDF 预览</b><span class="muted">' + escHtml(filename) + '</span>' +
+      '<button type="button" class="btn btn-pri btn-sm" id="designer-pdf-save">另存为 PDF</button>' +
+      '<button type="button" class="btn btn-default btn-sm" id="designer-pdf-close">关闭</button></div>' +
+      '<iframe title="PDF 预览" class="designer-pdf-frame"></iframe>';
+    modal.querySelector("iframe").src = url;
+    function closeModal() {
+      if (modal.open) modal.close();
+      URL.revokeObjectURL(url);
+      modal.innerHTML = "";
+    }
+    modal.querySelector("#designer-pdf-close").onclick = closeModal;
+    modal.querySelector("#designer-pdf-save").onclick = function () {
+      downloadDesignerPdfBlob(blob, filename).catch(function (e) {
+        if (!(e && e.name === "AbortError")) toast((e && e.message) || "保存失败", "error");
+      });
+    };
+    modal.addEventListener("close", function onClose() {
+      modal.removeEventListener("close", onClose);
+      URL.revokeObjectURL(url);
+      modal.innerHTML = "";
+    }, { once: true });
+    if (typeof modal.showModal === "function") modal.showModal();
+    else {
+      modal.setAttribute("open", "open");
+      modal.style.display = "block";
+    }
+  }
+
+
+        function stripCssPrintBlocks(cssText) {
+    var css = String(cssText || "");
+    var out = "";
+    var i = 0;
+    while (i < css.length) {
+      var at = css.indexOf("@media", i);
+      if (at < 0) { out += css.slice(i); break; }
+      var brace = css.indexOf("{", at);
+      if (brace < 0) { out += css.slice(i); break; }
+      var header = css.slice(at, brace);
+      if (!/\bprint\b/.test(header)) {
+        out += css.slice(i, brace + 1);
+        i = brace + 1;
+        continue;
+      }
+      out += css.slice(i, at);
+      var depth = 0;
+      var j = brace;
+      for (; j < css.length; j++) {
+        if (css[j] === "{") depth++;
+        else if (css[j] === "}") {
+          depth--;
+          if (depth === 0) { j++; break; }
+        }
+      }
+      i = j;
+    }
+    return out;
+  }
+
+  function sanitizeDesignerCssForPdf(cssText) {
+    return stripCssPrintBlocks(cssText);
+  }
+
+  function buildDesignerPdfHtml(sheet, cssText, captured) {
+    cssText = sanitizeDesignerCssForPdf(cssText);
+    var pagesHtml = captured.sides.map(function (side) {
+      return '<div class="export-page">' +
+        '<div class="export-scale" style="width:' + side.naturalW + "px;height:" + side.naturalH + "px;transform:scale(" + side.scale + ')">' +
+        side.html +
+        "</div></div>";
+    }).join("");
+    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + escHtml(sheet.name || "答题卡") + "</title><style>\n" +
+      cssText + "\n" +
+      "@page { size: " + captured.mmW + "mm " + captured.mmH + "mm; margin: 0; }\n" +
+      "html, body { margin: 0; padding: 0; background: #fff; }\n" +
+      "body { font-family: \"Microsoft YaHei\", \"宋体\", Tahoma, Helvetica, Arial, sans-serif; }\n" +
+      ".export-page { width: " + captured.mmW + "mm; height: " + captured.mmH + "mm; margin: 0; padding: 0; overflow: hidden; page-break-after: always; box-sizing: border-box; position: relative; }\n" +
+      ".export-page:last-child { page-break-after: auto; }\n" +
+      ".export-scale { transform-origin: top left; }\n" +
+      ".asheet-side { box-shadow: none !important; }\n" +
+      ".asheet-side .asheet, .export-page .asheet { border: 0 !important; }\n" +
+      ".sheet-insert-tools, .q-hover-bar, .sheet-add-wrap, .sec-title-eye, .sec-title-input { display: none !important; }\n" +
+      "</style></head><body>" + pagesHtml + "</body></html>";
+  }
+
+  var designerCssCache = null;
+  function loadDesignerCssText() {
+    if (designerCssCache) return Promise.resolve(designerCssCache);
+    var hrefs = [];
+    Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"]'), function (link) {
+      var href = link.getAttribute("href");
+      if (href) hrefs.push(href);
+    });
+    if (!hrefs.length) hrefs = ["/vendor/bootstrap.min.css", "/css/app.css", "/css/studio.css", "/css/designer.css"];
+    return Promise.all(hrefs.map(function (href) {
+      return fetch(href, { credentials: "same-origin" }).then(function (res) {
+        if (!res.ok) throw new Error("无法加载样式");
+        return res.text();
+      });
+    })).then(function (parts) {
+      designerCssCache = parts.join("\n");
+      return designerCssCache;
+    });
+  }
+
+function sheetPreviewHtml(sheet) {
     var spec = applySheetPageMetrics(sheet);
     var pages = sheetQuestionPages(sheet.questions || [], sheet);
     var view = sheetViewState(sheet.id, pages.length);
@@ -1575,7 +1839,7 @@ const SheetDesigner = (() => {
       Array.prototype.forEach.call(items, function (item, index) {
         var grid = col.closest(".choice-grid");
         var userGap = grid ? (parseFloat(grid.style.getPropertyValue("--choice-item-vgap")) || 0) : 0;
-        item.style.marginBottom = index < items.length - 1 ? (userGap + extra) + "px" : "";
+        item.style.marginBottom = index < items.length - 1 ? (userGap > 0 ? userGap + extra : 0) + "px" : "";
       });
     });
     Array.prototype.forEach.call(page.querySelectorAll(".cn-essay-gap"), function (gap) {
@@ -1669,6 +1933,13 @@ const SheetDesigner = (() => {
     var host = document.getElementById("sheet-live");
     if (!host) return;
     Array.prototype.forEach.call(host.querySelectorAll(".asheet"), fillChineseEssayPage);
+    var sample = host.querySelector(".cn-essay-row i");
+    if (sample && sample.offsetWidth && sample.offsetHeight) {
+      Array.prototype.forEach.call(host.querySelectorAll(".asheet"), function (page) {
+        page.style.setProperty("--essay-cell-w", sample.offsetWidth + "px");
+        page.style.setProperty("--essay-cell-h", sample.offsetHeight + "px");
+      });
+    }
   }
 
   function fillSheetPage(page) {
@@ -1850,9 +2121,454 @@ const SheetDesigner = (() => {
     return questions;
   }
 
+// Rebuild an imported answer-sheet PDF as editable designer content.
+function reconstructDesignerFromPdf(pages, meta, sheet) {
+  var compact = function (t) { return String(t || "").replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[（]/g, "(").replace(/[）]/g, ")").replace(/\s+/g, ""); };
+  pages = Array.isArray(pages) ? pages : [];
+  meta = Array.isArray(meta) ? meta : [];
+  if (!pages.length) return null;
+  var panels = [];
+  var allText = [];
+  function detectPageColumns(p, mi) {
+    var cols = Number((mi && mi.columns) || p.columns) || 0;
+    if (cols >= 1 && cols <= 3) return cols;
+    var tall = (p.boxes || []).filter(function (b) { return b[3] > 0.45 && b[2] > 0.18; })
+      .sort(function (a, b) { return a[0] - b[0]; });
+    if (tall.length >= 2 && tall.length <= 3) return tall.length;
+    var xs = (p.lines || []).map(function (l) { return l[1] + l[3] / 2; }).filter(function (x) { return x > 0.02 && x < 0.98; }).sort(function (a, b) { return a - b; });
+    if (xs.length >= 8) {
+      var gaps = [];
+      for (var gi = 1; gi < xs.length; gi++) if (xs[gi] - xs[gi - 1] > 0.12) gaps.push((xs[gi] + xs[gi - 1]) / 2);
+      if (gaps.length === 1) return 2;
+      if (gaps.length >= 2) return 3;
+    }
+    return 1;
+  }
+  pages.forEach(function (p, pi) {
+    var cols = detectPageColumns(p, meta[pi]);
+    if (cols < 1 || cols > 3) cols = 1;
+    var rawLines = (p.lines || []).slice();
+    // Choice numbers are sometimes separate text items from their "[A] [B]" options.
+    var merged = [];
+    rawLines.forEach(function (l) {
+      var t = compact(l[0]);
+      if (/^\[A\]\[B\]/.test(t)) {
+        var num = rawLines.filter(function (o) {
+          return /^\d{1,3}$/.test(compact(o[0])) && o[1] + o[3] <= l[1] + 0.004 && l[1] - (o[1] + o[3]) < 0.03 && Math.abs((o[2] + o[4] / 2) - (l[2] + l[4] / 2)) < 0.012;
+        }).sort(function (a, b) { return b[1] - a[1]; })[0];
+        if (num) {
+          merged.push([compact(num[0]) + " " + l[0], num[1], Math.min(num[2], l[2]), l[1] + l[3] - num[1], Math.max(num[4], l[4])]);
+          num._used = true;
+          return;
+        }
+      }
+      merged.push(l);
+    });
+    rawLines = merged.filter(function (l) { return !l._used; });
+    var lines = rawLines.map(function (l) {
+      return { text: compact(l[0]), raw: String(l[0] || ""), x: l[1], y: l[2], w: l[3], h: l[4], cx: l[1] + l[3] / 2 };
+    });
+    lines.forEach(function (l) { allText.push(l); });
+    for (var c = 0; c < cols; c++) {
+      var x0 = c / cols, x1 = (c + 1) / cols;
+      var inPanel = function (x) { return x >= x0 - 0.001 && x < x1 + 0.001; };
+      panels.push({
+        page: pi, col: c, cols: cols, x0: x0, x1: x1,
+        lines: lines.filter(function (l) { return inPanel(l.cx); }).sort(function (a, b) { return a.y - b.y || a.x - b.x; }),
+        rules: (p.rules || []).filter(function (r) { return inPanel(r[0] + r[2] / 2); }),
+        fills: (p.fills || []).filter(function (f) { return inPanel(f[0] + f[2] / 2); })
+      });
+    }
+  });
+  var uidSeq = 0;
+  var newId = function () { uidSeq++; return "q_pdf_" + Date.now().toString(36) + "_" + uidSeq; };
+  var scoreOf = function (t) {
+    var m = t.match(/[（(](\d+(?:\.\d+)?)分[)）]/);
+    return m ? Number(m[1]) : null;
+  };
+  var questions = [];
+  var inserts = [];
+  var section = "";
+  var sectionSeen = false;
+  var lastQuestion = null;
+  var panelFirstQuestion = [];
+  var choiceColsGuess = 0;
+  var essayPanels = 0;
+
+  function rulesBetween(panel, y0, y1) {
+    var ys = [];
+    panel.rules.forEach(function (r) {
+      var y = r[1];
+      if (y > y0 + 0.004 && y < y1 - 0.002) {
+        if (!ys.some(function (v) { return Math.abs(v - y) < 0.004; })) ys.push(y);
+      }
+    });
+    return ys.length;
+  }
+  function panelBottom(panel) { return 0.9; }
+
+  panels.forEach(function (panel, panelIndex) {
+    var lines = panel.lines;
+    var choiceHead = lines.filter(function (l) { return /选择题/.test(l.text) && l.text.length < 30; })[0];
+    if (choiceHead) {
+      var bare = lines.filter(function (l) { return /^\d{1,3}$/.test(l.text) && l.y > choiceHead.y; });
+      if (bare.length >= 3) {
+        var bx0 = Math.min.apply(null, bare.map(function (l) { return l.x; }));
+        var by0 = Math.min.apply(null, bare.map(function (l) { return l.y; }));
+        var by1 = Math.max.apply(null, bare.map(function (l) { return l.y + l.h; }));
+        panel.choiceBox = [bx0 - 0.02, by0 - 0.01, Math.max(0.28, Math.max.apply(null, bare.map(function (l) { return l.x + l.w; })) - bx0 + 0.04), by1 - by0 + 0.02];
+        var per = choiceHead.text.match(/每题(\d+(?:\.\d+)?)分/);
+        if (per) panel.choiceScore = Number(per[1]);
+      }
+    }
+    var marks = [];
+    lines.forEach(function (l, i) {
+      var t = l.text;
+      if (/^\d{1,3}\[A\]\[B\]/.test(t)) { marks.push({ kind: "choice", line: l, i: i }); return; }
+      if (/^\d{1,3}$/.test(t) && panel.choiceBox && l.cx >= panel.choiceBox[0] && l.cx <= panel.choiceBox[0] + panel.choiceBox[2] && l.y >= panel.choiceBox[1] - 0.005 && l.y <= panel.choiceBox[1] + panel.choiceBox[3] + 0.005) {
+        marks.push({ kind: "choice", line: l, i: i, bare: true }); return;
+      }
+      if (/^[一二三四五六七八九十]+[、.．]/.test(t) && !/^\d/.test(t) && t.length <= 30) { marks.push({ kind: "section", line: l, i: i }); return; }
+      if (/^第[ⅠⅡⅢIVX一二三]+卷/.test(t) || (/^非选择题/.test(t) && t.length < 12) || (/^选择题[（(]/.test(t) && t.length < 30)) { marks.push({ kind: "banner", line: l, i: i }); return; }
+      var qm = t.match(/^(\d{1,3})[.、．]/) || t.match(/^(\d{1,3})[（(]\d+(?:\.\d+)?分/);
+      if (qm && !/^\d+[.、．]\D*答题前/.test(t)) {
+        // numbered instructions in 注意事项 are long sentences; question labels are short or carry a score
+        var rest = t.slice(qm[0].length);
+        if (scoreOf(t) != null || rest.length <= 12) { marks.push({ kind: "question", no: Number(qm[1]), line: l, i: i }); return; }
+      }
+      var sm = t.match(/^[（(](\d{1,2})[)）]/);
+      if (sm && scoreOf(t) != null) { marks.push({ kind: "sub", line: l, i: i }); return; }
+      if (/^题目[:：]/.test(t)) { marks.push({ kind: "essaytitle", line: l, i: i }); return; }
+    });
+    var isEssayPanel = marks.some(function (m) { return m.kind === "essaytitle"; }) && !marks.some(function (m) { return m.kind === "choice"; });
+    marks.forEach(function (m, mi) {
+      var l = m.line;
+      var nextY = panelBottom(panel);
+      for (var k = mi + 1; k < marks.length; k++) {
+        if (marks[k].kind === "banner") continue;
+        nextY = marks[k].line.y;
+        break;
+      }
+      if (m.kind === "section") {
+        section = l.text.replace(/[（(]共\d+(?:\.\d+)?分[)）]$/, "");
+        sectionSeen = true;
+        m.sectionTitle = section;
+        var laterQuestion = marks.slice(mi + 1).some(function (o) { return o.kind === "question"; });
+        var essayHere = /写作|作文/.test(l.text) && !laterQuestion && (isEssayPanel || lines.some(function (o) { return /^题目[:：]/.test(o.text); }));
+        if (!essayHere) return;
+        var nextNo = questions.reduce(function (mx, q) { return Math.max(mx, q.no); }, 0) + 1;
+        var es = scoreOf(l.text) || Number((l.text.match(/(\d+(?:\.\d+)?)分/) || [])[1]) || 60;
+        var eq = { id: newId(), no: nextNo, type: "主观题", qType: "作文题", score: es, answer: "", knowledge: "", options: "",
+          sectionTitle: section, hideSectionTitle: false, layout: "每行一题", lineCount: 71, showLines: true,
+          itemCols: 17, essayPageCols: [17, 16, 16], subCount: 0, subs: [], pageBreak: false };
+        eq._panel = panelIndex; eq._y = l.y; eq._x = l.x;
+        questions.push(eq);
+        lastQuestion = eq;
+        return;
+      }
+      if (m.kind === "banner") { m.banner = true; return; }
+      if (m.kind === "choice") {
+        var cm = l.text.match(/^(\d{1,3})((?:\[[A-H]\])*)/);
+        var n = m.bare ? 4 : cm[2].split("[").length - 1;
+        if (n < 2) n = 4;
+        var q = {
+          id: newId(), no: Number(cm[1]), type: "客观题", qType: "选择题", score: panel.choiceScore || 3, answer: "", knowledge: "",
+          options: "ABCDEFGH".slice(0, n).split("").join(","), choiceMode: n > 4 ? "多选" : "单选", optionCount: n, optionStyle: "大写字母",
+          sectionTitle: "", hideSectionTitle: true, layout: "每行两题", lineCount: 6, showLines: true, itemCols: 2,
+          subCount: 0, subs: [], pageBreak: false, _panel: panelIndex, _y: l.y, _x: l.x
+        };
+        if (questions.some(function (o) { return o.no === q.no; })) return;
+        questions.push(q);
+        lastQuestion = q;
+        return;
+      }
+      if (m.kind === "sub") {
+        if (!lastQuestion || lastQuestion.qType !== "解答题") return;
+        var subScore = scoreOf(l.text) || 0;
+        var cnt = rulesBetween(panel, l.y, nextY);
+        lastQuestion.subs.push({ no: "(" + (lastQuestion.subs.length + 1) + ")", lineCount: Math.max(1, cnt), score: subScore, pageBreak: false });
+        lastQuestion.subCount = lastQuestion.subs.length;
+        lastQuestion.subStyle = "(1)";
+        lastQuestion.parentNoStyle = "并行";
+        if (subScore) lastQuestion.score = lastQuestion.subs.reduce(function (s, x) { return s + (Number(x.score) || 0); }, 0);
+        return;
+      }
+      if (m.kind === "question") {
+        if (questions.some(function (o) { return o.no === m.no; })) return;
+        var score = scoreOf(l.text);
+        var span = lines.filter(function (o) { return o.y >= l.y - 0.003 && o.y < nextY - 0.002; });
+        var spanText = span.map(function (o) { return o.text; }).join("|");
+        var essay = score != null && score >= 30 || /作文|写作/.test(section) || (isEssayPanel && /题目[:：]/.test(spanText));
+        var q2;
+        if (essay) {
+          q2 = { id: newId(), no: m.no, type: "主观题", qType: "作文题", score: score || 60, answer: "", knowledge: "", options: "",
+            sectionTitle: "主观题 · 作文题", hideSectionTitle: true, layout: "每行一题", lineCount: 71, showLines: true,
+            itemCols: 17, essayPageCols: [17, 16, 16], subCount: 0, subs: [], pageBreak: false };
+        } else {
+          var fillLike = /改为|含义[:：]|_{2,}/.test(spanText) || span.some(function (o) { return /^[①②③④⑤⑥⑦⑧⑨⑩]$/.test(o.text) || /^序号$/.test(o.text); });
+          if (fillLike) {
+            q2 = { id: newId(), no: m.no, type: "主观题", qType: "填空题", score: score || 3, answer: "", knowledge: "", options: "",
+              sectionTitle: section, hideSectionTitle: false, layout: "每行两题", lineCount: 6, showLines: true, itemCols: 2,
+              fillCustom: true, fillParts: [], blankCount: 0, subCount: 0, subs: [], pageBreak: false };
+            // group span lines into rows
+            var rows = [];
+            span.slice().sort(function (a, b) { return a.y - b.y || a.x - b.x; }).forEach(function (o) {
+              var row = rows.length && Math.abs(rows[rows.length - 1].y - o.y) < 0.008 ? rows[rows.length - 1] : null;
+              if (!row) { row = { y: o.y, items: [] }; rows.push(row); }
+              row.items.push(o);
+            });
+            rows.forEach(function (row, ri) {
+              var txt = row.items.map(function (o) { return o.text; }).join("");
+              if (ri === 0) txt = txt.replace(new RegExp("^" + m.no + "[.、．]?"), "").replace(/^[（(]\d+(?:\.\d+)?分[)）]/, "");
+              var joiner = /改为/.test(txt) ? "改为" : "";
+              var prefix = txt.replace(/改为/g, "").replace(/[_]+/g, "");
+              var blanks = joiner ? 2 : 1;
+              var extra = 0;
+              var yEnd = ri + 1 < rows.length ? rows[ri + 1].y : nextY;
+              var rl = rulesBetween(panel, row.y, yEnd);
+              if (!joiner) extra = Math.max(0, rl - 1);
+              q2.fillParts.push({ prefix: prefix, blanks: blanks, scores: [], joiner: joiner, extraLines: extra });
+            });
+            if (!q2.fillParts.length) q2.fillParts.push({ prefix: "", blanks: 1, scores: [], joiner: "", extraLines: 0 });
+            var total = q2.score;
+            var slots = q2.fillParts.reduce(function (s, p) { return s + p.blanks; }, 0) || 1;
+            q2.fillParts.forEach(function (p) { for (var b = 0; b < p.blanks; b++) p.scores.push(Math.round(total / slots * 10) / 10); });
+            q2.blankCount = slots;
+          } else {
+            var lc = rulesBetween(panel, l.y, nextY);
+            var inlineSub = /[.、．][（(]1[)）]/.test(l.text);
+            q2 = { id: newId(), no: m.no, type: "主观题", qType: "解答题", score: score || 5, answer: "", knowledge: "", options: "",
+              sectionTitle: section, hideSectionTitle: false, layout: "每行一题", lineCount: Math.max(1, Math.min(30, lc || 6)), showLines: true,
+              parentNoStyle: "另开", subCount: 0, subs: [], pageBreak: false };
+            if (inlineSub) {
+              q2.subs = [{ no: "(1)", lineCount: Math.max(1, lc), score: score || 0, pageBreak: false }];
+              q2.subCount = 1;
+              q2.subStyle = "(1)";
+              q2.parentNoStyle = "并行";
+            }
+          }
+        }
+        q2._panel = panelIndex; q2._y = l.y; q2._x = l.x;
+        questions.push(q2);
+        lastQuestion = q2;
+        return;
+      }
+    });
+    // banners become inserts anchored to the next question in reading order
+    marks.forEach(function (m, mi) {
+      if (m.kind !== "banner") return;
+      var text = m.line.raw.replace(/\s+/g, " ").trim();
+      var anchor = null, place = "above";
+      for (var k = mi + 1; k < marks.length && !anchor; k++) {
+        if (marks[k].kind === "choice" || marks[k].kind === "question") anchor = marks[k];
+      }
+      var target = null;
+      if (anchor) {
+        var ano = anchor.kind === "choice" ? Number(anchor.line.text.match(/^\d+/)[0]) : anchor.no;
+        target = questions.filter(function (q) { return q.no === ano; })[0];
+      }
+      if (!target) {
+        var before = questions.filter(function (q) { return q._panel < panelIndex || (q._panel === panelIndex && q._y < m.line.y); });
+        target = before[before.length - 1];
+        place = "below";
+      }
+      if (!target) return;
+      var pink = /卷/.test(text);
+      inserts.push({
+        id: "ins_pdf_" + Date.now().toString(36) + "_" + inserts.length,
+        anchorNo: target.no, place: place,
+        layout: /第\s*[ⅠI一1]\s*卷/.test(text) ? "粉红圈外" : "黑色答题区线框内",
+        text: text, fontSize: 14, align: "center", color: "#f20202", border: /第\s*[ⅠI一1]\s*卷/.test(text), borderColor: "#ff0000", bold: false,
+        gapTop: pink ? 0 : 2, gapBottom: pink ? 0 : 8,
+        _panel: panelIndex, _y: m.line.y
+      });
+    });
+  });
+  if (!questions.length) return null;
+
+  // reading order: choices first within a panel ordered column-major, others by position
+  questions.sort(function (a, b) {
+    if (a._panel !== b._panel) return a._panel - b._panel;
+    var ac = a.qType === "选择题", bc = b.qType === "选择题";
+    if (ac && bc) return a._x - b._x > 0.03 ? 1 : b._x - a._x > 0.03 ? -1 : a._y - b._y;
+    return a._y - b._y;
+  });
+  var seenPanel = {};
+  questions.forEach(function (q, i) {
+    if (i > 0 && !seenPanel[q._panel]) q.pageBreak = true;
+    seenPanel[q._panel] = true;
+  });
+  // a banner printed above the first question of a later panel belongs above that question
+  inserts.forEach(function (ins) {
+    var q = questions.filter(function (o) { return o.no === ins.anchorNo; })[0];
+    if (q && ins.place === "below" && ins._panel === q._panel && ins._y < q._y) ins.place = "above";
+  });
+
+  var out = {};
+  var titleLine = null;
+  (panels[0] ? panels[0].lines : []).forEach(function (l) {
+    if (l.y < 0.12 && /答题卡|答题纸/.test(l.text) && (!titleLine || l.h > titleLine.h)) titleLine = l;
+  });
+  if (!titleLine) allText.forEach(function (l) { if (!titleLine && /答题卡|答题纸/.test(l.text) && l.text.length <= 40) titleLine = l; });
+  if (titleLine) out.sheetTitle = titleLine.raw.replace(/\s+/g, "").slice(0, 60);
+  var joined = allText.map(function (l) { return l.text; }).join("|");
+  if (/填涂样例/.test(joined) && /条形码|条码/.test(joined)) { out.headerStyle = "样例条码"; out.examNoMode = "填涂"; }
+  else if (/条形码|条码/.test(joined) && !/准考证号/.test(joined)) { out.headerStyle = "手写条码"; }
+  else if (/条形码|条码/.test(joined)) { out.headerStyle = "左右"; out.examNoMode = "两者"; }
+  var cols0 = panels.length ? panels[0].cols : 1;
+  out.layout = cols0 === 3 ? "三栏" : cols0 === 2 ? "两栏" : "单栏";
+  var mm = String((meta[0] && meta[0].mm) || "").match(/([\d.]+)mm\s+([\d.]+)mm/);
+  if (mm) {
+    var w = Number(mm[1]), h = Number(mm[2]);
+    var long = Math.max(w, h), short = Math.min(w, h);
+    var cands = { A3: [420, 297], A4: [297, 210], B4: [364, 257], B5: [257, 182], "8K": [390, 270] };
+    var best = null;
+    Object.keys(cands).forEach(function (k) {
+      var d = Math.abs(cands[k][0] - long) + Math.abs(cands[k][1] - short);
+      if (!best || d < best.d) best = { k: k, d: d };
+    });
+    if (best && best.d < 30) out.paperSize = best.k;
+    out.landscape = w > h;
+  }
+  var pageAspect = pages.map(function (p, pi) {
+    var mm = String((meta[pi] && meta[pi].mm) || "").match(/([\d.]+)mm\s+([\d.]+)mm/);
+    if (mm) return Number(mm[1]) / Number(mm[2]);
+    return (Number(p.width) || 1) / (Number(p.height) || 1);
+  });
+  var cornerFills = [];
+  panels.forEach(function (panel) {
+    panel.fills.forEach(function (f) {
+      var aspect = (f[2] * pageAspect[panel.page]) / f[3];
+      var wide = aspect >= 0.95, tall = aspect < 0.95;
+      if ((f[1] < 0.06 || f[1] > 0.92) && (wide || tall)) cornerFills.push(wide ? "横块" : "竖块");
+    });
+  });
+  if (cornerFills.length) {
+    out.cornerMark = cornerFills.filter(function (k) { return k === "横块"; }).length >= cornerFills.length / 2 ? "横块" : "竖块";
+    var firstSide = panels.filter(function (p) { return p.page === 0; });
+    var cnt = 0;
+    firstSide.forEach(function (p) { p.fills.forEach(function (f) { if (f[1] < 0.06 || f[1] > 0.92) cnt++; }); });
+    if (cnt) out.cornerMarkCount = cnt;
+  }
+  out.answerLineStyle = "紧凑";
+  out.redCard = true;
+  out.sheetColor = out.sheetColor || "白色";
+  out.fillStyle = out.fillStyle || "括号";
+  out.verticalObj = true;
+  out.pageFill = true;
+  if (out.headerStyle === "样例条码" || out.headerStyle === "左中右") {
+    if (!(Number(out.examNoDigits) > 0)) out.examNoDigits = 11;
+  } else if (!(Number(out.examNoDigits) > 0)) {
+    out.examNoDigits = 8;
+  }
+  if (sheet) {
+    if (sheet.pageGap != null) out.pageGap = sheet.pageGap;
+    if (sheet.pageMargin != null) out.pageMargin = sheet.pageMargin;
+    if (sheet.pageMarginH != null) out.pageMarginH = sheet.pageMarginH;
+    if (sheet.pageMarginV != null) out.pageMarginV = sheet.pageMarginV;
+    if (sheet.pageMarginAxis) out.pageMarginAxis = sheet.pageMarginAxis;
+    if (Number(sheet.examNoDigits) > 0) out.examNoDigits = Number(sheet.examNoDigits);
+  }
+  if (out.pageGap == null) out.pageGap = out.layout === "三栏" ? 8 : 16;
+  if (out.pageMargin == null && out.layout === "三栏") { out.pageMargin = 40; out.pageMarginH = 40; }
+  var choiceList = questions.filter(function (q) { return q.qType === "选择题"; }).sort(function (a, b) { return a.no - b.no; });
+  if (choiceList.length && choiceList[0].no > 1 && choiceList[0].no <= 20) {
+    var tpl = choiceList[0];
+    var firstPanel = tpl._panel, firstY = tpl._y, firstX = tpl._x;
+    for (var miss = 1; miss < choiceList[0].no; miss++) {
+      if (questions.some(function (q) { return q.no === miss; })) continue;
+      questions.push({
+        id: newId(), no: miss, type: "客观题", qType: "选择题", score: tpl.score || 3, answer: "", knowledge: "",
+        options: tpl.options || "A,B,C,D", choiceMode: tpl.choiceMode || "单选", optionCount: tpl.optionCount || 4, optionStyle: "大写字母",
+        sectionTitle: "", hideSectionTitle: true, layout: "每行两题", lineCount: 6, showLines: true, itemCols: 2,
+        subCount: 0, subs: [], pageBreak: false, _panel: firstPanel, _y: firstY - (choiceList[0].no - miss) * 0.012, _x: firstX
+      });
+    }
+    questions.sort(function (a, b) {
+      if (a._panel !== b._panel) return a._panel - b._panel;
+      var ac = a.qType === "选择题", bc = b.qType === "选择题";
+      if (ac && bc) return a._x - b._x > 0.03 ? 1 : b._x - a._x > 0.03 ? -1 : a._y - b._y;
+      return a._y - b._y;
+    });
+    var seenPanel2 = {};
+    questions.forEach(function (q, i) {
+      q.pageBreak = false;
+      if (i > 0 && !seenPanel2[q._panel]) q.pageBreak = true;
+      seenPanel2[q._panel] = true;
+    });
+  }
+  if (sheet && Array.isArray(sheet.questions)) {
+    var oldByNo = {};
+    sheet.questions.forEach(function (q) { if (q && q.no != null) oldByNo[Number(q.no)] = q; });
+    questions.forEach(function (q) {
+      var old = oldByNo[Number(q.no)];
+      if (!old) return;
+      if (Number(old.score) > 0) q.score = Number(old.score);
+      if (old.options) q.options = old.options;
+      if (old.choiceMode) q.choiceMode = old.choiceMode;
+      if (old.optionCount) q.optionCount = old.optionCount;
+      if (old.qType === "单选题" || old.qType === "多选题") {
+        q.choiceMode = old.qType === "多选题" || old.choiceMode === "多选" ? "多选" : "单选";
+      }
+      if (Number(old.lineCount) > 0 && q.qType === "解答题") q.lineCount = Number(old.lineCount);
+      else if (Number(old.lines) > 0 && q.qType === "解答题") q.lineCount = Number(old.lines);
+    });
+  }
+  questions.forEach(function (q) { delete q._panel; delete q._y; delete q._x; });
+  inserts.forEach(function (q) { delete q._panel; delete q._y; });
+  out.questions = questions;
+  out.inserts = inserts;
+  out.designerMode = true;
+  out.background = null;
+  out.proof = null;
+  out.autoFill = false;
+  out.fillId = null;
+  return out;
+}
+
+
+  function pdfDocKind(pages) {
+    return !!(pages && pages.length && pages[0] && pages[0].kind !== "docx");
+  }
+  // Sheets imported from a PDF before this change still show the locked page image.
+  function importedPdfDocumentId(sheet) {
+    if (!sheet || sheet.designerMode) return null;
+    if (sheet.proof && pdfDocKind(sheet.proofPages || sheet.pages)) return sheet.proof;
+    if (sheet.background && pdfDocKind(sheet.pages)) return sheet.background;
+    if (sheet.source && pdfDocKind(sheet.sourcePages)) return sheet.source;
+    return null;
+  }
+  function applyReconstruction(sheet, rebuilt) {
+    if (!rebuilt) return sheet;
+    if (sheet.proof && !sheet._archiveProof) sheet._archiveProof = sheet.proof;
+    if (sheet.background && !sheet._archiveBackground) sheet._archiveBackground = sheet.background;
+    Object.keys(rebuilt).forEach(function (k) { sheet[k] = rebuilt[k]; });
+    sheet.designerMode = true;
+    sheet.background = null;
+    sheet.proof = null;
+    sheet.proofPages = null;
+    sheet.pages = null;
+    sheet.autoFill = false;
+    sheet.fillId = null;
+    sheet.reconstructedFromPdf = true;
+    return sheet;
+  }
+  function prepareImportedPdfSheet(sheet) {
+    var docId = importedPdfDocumentId(sheet);
+    if (!docId) return Promise.resolve(sheet);
+    return api("/api/documents/" + docId + "/analysis").then(function (r) {
+      if (!r || !r.ok || !r.data) return sheet;
+      var meta = r.data.meta || (docId === sheet.proof ? sheet.proofPages : null) || sheet.pages || sheet.sourcePages || [];
+      var rebuilt = reconstructDesignerFromPdf(r.data.pages, meta, sheet);
+      if (!rebuilt) return sheet;
+      return applyReconstruction(sheet, rebuilt);
+    }).catch(function () { return sheet; });
+  }
+
   function renderSheetEdit(id, sheetArg, bootArg) {
     Promise.resolve(sheetArg ? { data: sheetArg } : api("/api/sheets/" + id)).then(function (res) {
-      var sheet = res.data;
+      return prepareImportedPdfSheet(res.data);
+    }).then(function (sheet) {
       if (!sheet) return toast("答题卡不存在", "error");
       var qRows = (sheet.questions || []).map(questionRowHtml).join("");
       var nextNo = (sheet.questions || []).reduce(function (n, q) { return Math.max(n, Number(q.no) || 0); }, 0) + 1;
@@ -1868,7 +2584,7 @@ const SheetDesigner = (() => {
       $("#app").html(
         '<div class="designer-page">' +
           '<div class="designer-bar"><div><a href="#/sheets">返回列表页</a>　<b>' + sheet.examName + " / " + sheet.subjectName + "</b>　<span class=\"muted\" id=\"sheet-paper-label\">" + sheetPaperName(sheet.paperSize) + " · " + sheetLayoutLabel(sheet.layout) + "</span></div>" +
-          '<div class="acts"><label class="designer-zoom" title="缩放左边内容"><span class="designer-zoom-value" id="designer-zoom-value">100%</span><input id="designer-zoom" type="range" min="80" max="240" step="10" value="100" aria-label="缩放"><button type="button" class="btn btn-default btn-sm" id="designer-zoom-reset">默认</button></label><button class="btn btn-default btn-sm" id="btn-import-card">导入答题卡</button><button class="btn btn-default btn-sm" id="btn-import-source">导入试卷</button><button class="btn btn-default btn-sm" id="btn-export-sheet">导出 PDF</button><button class="btn btn-default btn-sm" id="btn-preview-sheet">预览打印</button><button class="btn btn-default btn-sm" id="btn-draft-sheet">保存草稿</button><button class="btn btn-pri btn-sm" id="btn-save-sheet">保存答题卡</button><input type="file" hidden accept=".doc,.docx,.pdf" id="designer-file"></div></div>' +
+          '<div class="acts"><label class="designer-zoom" title="缩放左边内容"><span class="designer-zoom-value" id="designer-zoom-value">100%</span><input id="designer-zoom" type="range" min="80" max="240" step="10" value="100" aria-label="缩放"><button type="button" class="btn btn-default btn-sm" id="designer-zoom-reset">默认</button></label><button class="btn btn-default btn-sm" id="btn-import-card">导入答题卡</button><button class="btn btn-default btn-sm" id="btn-import-source">导入试卷</button><button class="btn btn-default btn-sm" id="btn-export-sheet">导出 PDF</button><button class="btn btn-default btn-sm" id="btn-preview-sheet">预览打印</button><button class="btn btn-default btn-sm" id="btn-draft-sheet">保存草稿</button><button type="button" class="btn btn-default btn-sm" id="btn-draft-manage" title="选择右侧草稿方案可恢复该草稿">草稿管理</button><select class="form-control input-sm designer-draft-select" id="designer-draft-select" aria-label="草稿方案" title="选择草稿方案后恢复到该草稿"></select><button class="btn btn-pri btn-sm" id="btn-save-sheet">保存答题卡</button><input type="file" hidden accept=".doc,.docx,.pdf" id="designer-file"></div></div>' +
           '<div class="designer-body"><div class="designer-preview" id="sheet-live">' + sheetPreviewHtml(sheet) + "</div>" +
           '<div class="designer-side-wrap">' +
           '<button type="button" class="designer-side-toggle" id="btn-side-toggle" title="收起侧栏">&gt;</button>' +
@@ -1898,10 +2614,12 @@ const SheetDesigner = (() => {
             }).join("") +
             "</select></div>" +
             "<h5>四角对齐样式</h5>" +
-            '<label class="side-check"><input type="radio" name="cornerMark" value="竖块"' + (cornerMark === "竖块" ? " checked" : "") + "> 四角黑色竖块（密集）</label>" +
-            '<label class="side-check"><input type="radio" name="cornerMark" value="横块"' + (cornerMark === "横块" ? " checked" : "") + "> 四角黑色横块（稀疏）</label>" +
-            '<label class="side-check"><input type="radio" name="cornerMark" value="无"' + (cornerMark === "无" ? " checked" : "") + "> 无</label>" +
-            '<div class="form-group"><label>黑块数量</label><input class="form-control input-sm" id="f-corner-count" value="' + cornerMarkCount(sheet) + '"></div>' +
+            '<div class="form-group"><select class="form-control input-sm" id="f-corner-mark">' +
+            [["竖块", "四角黑色竖块"], ["横块", "四角黑色横块"], ["无", "无"]].map(function (item) {
+              return '<option value="' + item[0] + '"' + (cornerMark === item[0] ? " selected" : "") + ">" + item[1] + "</option>";
+            }).join("") +
+            "</select></div>" +
+            '<div class="form-group"><label>四角黑块数量</label><input class="form-control input-sm" id="f-corner-count" value="' + cornerMarkCount(sheet) + '"></div>' +
             '<div class="form-group"><label>考号位数</label><input class="form-control input-sm" id="f-digits" value="' + (sheet.examNoDigits || 8) + '"></div>' +
             '<div class="form-group"><label>填涂样式</label>' +
               '<label class="side-check"><input type="radio" name="fillStyle" value="括号"' + (fillStyle !== "方块" ? " checked" : "") + "> 括号</label>" +
@@ -1928,15 +2646,15 @@ const SheetDesigner = (() => {
               '<button type="button" class="drag-switch' + (sheetPageFill(sheet.pageFill) ? " on" : "") + '" id="btn-page-fill" aria-pressed="' + (sheetPageFill(sheet.pageFill) ? "true" : "false") + '" title="开启后不改行数和题目，让每页题目自适应铺满页面。"><span class="drag-switch-knob"></span></button>' +
             "</div>" +
             '<div class="sheet-drag-bar"><span>拖拽模式</span>' +
-              '<button type="button" class="drag-switch" id="btn-drag-mode" aria-pressed="false" title="开启后单击选中大题，按住拖动可调整大题顺序；双击选中小题，可在该大题内调整顺序。"><span class="drag-switch-knob"></span></button>' +
+              '<button type="button" class="drag-switch" id="btn-drag-mode" aria-pressed="false" title="开启后可点击题目、答题卡标题或任意一段文字，拖动调整其位置。"><span class="drag-switch-knob"></span></button>' +
             "</div>" +
             '<div class="sheet-drag-bar"><span>答题卡制作完成</span>' +
               '<button type="button" class="drag-switch' + (sheetDoneOn(sheet.sheetDone) ? " on" : "") + '" id="btn-sheet-done" aria-pressed="' + (sheetDoneOn(sheet.sheetDone) ? "true" : "false") + '" title="开启后隐藏添加题目按钮。"><span class="drag-switch-knob"></span></button>' +
             "</div>" +
-            "<h5>题目设置</h5>" +
-            '<div class="designer-q-actions"><button type="button" class="btn btn-pri btn-sm" id="btn-add-new-question">添加新题目</button>' +
-            '<button type="button" class="btn btn-default btn-sm" id="btn-insert-content">插入内容</button></div>' +
+            '<div class="designer-insert-actions"><button type="button" class="btn btn-default btn-sm" id="btn-insert-content">插入内容</button></div>' +
             '<div id="designer-insert-list" class="designer-insert-list"></div>' +
+            "<h5>题目设置</h5>" +
+            '<div class="designer-q-actions"><button type="button" class="btn btn-pri btn-sm" id="btn-add-new-question">添加新题目</button></div>' +
             '<div id="designer-q-summary" class="designer-q-summary"></div>' +
             '<table class="none" id="q-table"><tbody>' + qRows + "</tbody></table>" +
           "</div></div></div></div>" +
@@ -1980,7 +2698,9 @@ const SheetDesigner = (() => {
                 '<label class="side-check"><input type="radio" name="insLayout" value="黑色答题区线框内" checked> 黑色答题区线框内</label></div>' +
               '<p class="insert-form-hint">粉红色圈外：放在红色圆角线圈外面、页面答题区域内。粉红线圈内：放在红色圆角线圈内、黑色答题区线框外。黑色答题区线框内：放在黑色答题区线框内（同时在粉红线圈内），按题号位置插入，例如放在「一、现代文阅读」上方。</p>' +
             "</div></div>" +
-            '<div class="modal-footer"><button type="button" class="btn btn-danger" id="btn-insert-delete" style="display:none">删除</button><button class="btn btn-default" data-dismiss="modal">取消</button><button class="btn btn-pri" id="btn-insert-save">确定</button></div>' +
+            '<div class="modal-footer insert-footer"><button type="button" class="btn btn-default" data-dismiss="modal">取消</button>' +
+            '<span class="insert-footer-right"><button type="button" class="btn btn-danger" id="btn-insert-delete" style="display:none">删除</button>' +
+            '<button type="button" class="btn btn-pri" id="btn-insert-save">确定</button></span></div>' +
           "</div></div></div>" +
           '<div class="modal fade" id="m-q-edit" tabindex="-1"><div class="modal-dialog q-edit-dialog"><div class="modal-content">' +
             '<div class="modal-header"><button type="button" class="close" data-dismiss="modal">×</button><h4 class="modal-title" id="q-edit-title">小题设置</h4>' + hideTitleCheckHtml(false) + '</div>' +
@@ -1998,7 +2718,7 @@ const SheetDesigner = (() => {
           sheet.examNoMode = examNoModeName(fillAreaStyle);
           sheet.headerStyle = "左右";
         }
-        sheet.cornerMark = cornerMarkName($("input[name=cornerMark]:checked").val());
+        sheet.cornerMark = cornerMarkName($("#f-corner-mark").val());
         if ($("#f-corner-count").length) sheet.cornerMarkCount = cornerMarkCount({ cornerMark: sheet.cornerMark, cornerMarkCount: $("#f-corner-count").val() });
         sheet.examNoDigits = Number($("#f-digits").val()) || 8;
         sheet.redCard = $("#f-red").is(":checked");
@@ -2090,19 +2810,15 @@ const SheetDesigner = (() => {
         }).join('') + '</div>';
         $("#sheet-live").html(html);
       }
-      var sheetDrag = { on: false, secNos: "", qNo: 0, armed: false, dragging: false, startX: 0, startY: 0, kind: "" };
+      var sheetDrag = { on: false, key: "", armed: false, dragging: false, startX: 0, startY: 0, baseX: 0, baseY: 0, lastX: 0, lastY: 0, ignoreClick: false };
       function applySheetDragUi() {
         $(".designer-page").toggleClass("drag-mode", !!sheetDrag.on);
         $("#btn-drag-mode").toggleClass("on", !!sheetDrag.on).attr("aria-pressed", sheetDrag.on ? "true" : "false");
-        $("#sheet-live .asheet-sec, #sheet-live .choice-item, #sheet-live .blank-item, #sheet-live .sub-item").removeClass("drag-selected drag-over drag-source");
+        $("#sheet-live .drag-unit, #sheet-live [data-drag-key]").removeClass("drag-selected drag-source drag-over");
         if (!sheetDrag.on) return;
-        if (sheetDrag.qNo) {
-          $("#sheet-live .choice-item, #sheet-live .blank-item, #sheet-live .sub-item").filter(function () {
-            return Number($(this).attr("data-no")) === Number(sheetDrag.qNo);
-          }).addClass("drag-selected");
-        } else if (sheetDrag.secNos) {
-          $("#sheet-live .asheet-sec").filter(function () {
-            return String($(this).attr("data-sec-nos") || "") === sheetDrag.secNos;
+        if (sheetDrag.key) {
+          $("#sheet-live [data-drag-key]").filter(function () {
+            return String($(this).attr("data-drag-key") || "") === String(sheetDrag.key);
           }).addClass("drag-selected");
         }
       }
@@ -2113,24 +2829,39 @@ const SheetDesigner = (() => {
         commitSheetUndo();
       }
       function clearSheetDragMarks() {
-        $("#sheet-live .asheet-sec, #sheet-live .choice-item, #sheet-live .blank-item, #sheet-live .sub-item").removeClass("drag-over drag-source");
+        $("#sheet-live .drag-unit, #sheet-live [data-drag-key]").removeClass("drag-over drag-source");
       }
-      function sheetDragTarget(clientX, clientY) {
-        var el = document.elementFromPoint(clientX, clientY);
-        if (!el) return null;
-        var $el = $(el);
-        if (sheetDrag.kind === "question") {
-          var $item = $el.closest(".choice-item, .blank-item, .sub-item");
-          var $sec = $el.closest(".asheet-sec");
-          if (!$item.length || !$sec.length) return null;
-          if (String($sec.attr("data-sec-nos") || "") !== sheetDrag.secNos) return null;
-          var rect = $item[0].getBoundingClientRect();
-          return { kind: "question", no: Number($item.attr("data-no")), placeAfter: clientY > rect.top + rect.height / 2, $el: $item };
-        }
-        var $section = $el.closest(".asheet-sec");
-        if (!$section.length) return null;
-        var secRect = $section[0].getBoundingClientRect();
-        return { kind: "section", nos: String($section.attr("data-sec-nos") || ""), placeAfter: clientY > secRect.top + secRect.height / 2, $el: $section };
+      function sheetLiveScale() {
+        var host = document.getElementById("sheet-live");
+        if (!host) return 1;
+        var raw = Number(host.getAttribute("data-spread-scale"));
+        if (raw > 0.01) return raw;
+        var pages = host.querySelector(".asheet-pages");
+        if (!pages) return 1;
+        var t = window.getComputedStyle(pages).transform;
+        if (!t || t === "none") return 1;
+        var m = t.match(/matrix(([^,]+)/);
+        if (m) return Math.abs(parseFloat(m[1])) || 1;
+        return 1;
+      }
+      function sheetDragUnitFromEvent(e) {
+        var $t = $(e.target);
+        if ($t.closest(".sheet-insert-tools, .q-hover-bar, .sec-title-eye, .sheet-add-wrap, button, input, textarea, select, .sec-title-input").length) return null;
+        var $unit = $t.closest("[data-drag-key]");
+        if (!$unit.length || !$unit.closest("#sheet-live").length) return null;
+        return $unit;
+      }
+      function applyDragOffsetToEl($el, x, y) {
+        if (!$el || !$el.length) return;
+        $el.css({ position: "relative", left: x + "px", top: y + "px" });
+      }
+      function setSheetFreeOffset(key, x, y) {
+        if (!key) return;
+        sheet.freeOffsets = sheetFreeOffsets(sheet);
+        x = Math.round(Number(x) || 0);
+        y = Math.round(Number(y) || 0);
+        if (!x && !y) delete sheet.freeOffsets[key];
+        else sheet.freeOffsets[key] = { x: x, y: y };
       }
       $(window).off("resize.sheetSpread").on("resize.sheetSpread", fitSheetSpread);
       $(".designer-side").on("change input", "input,select,textarea", function () {
@@ -2343,7 +3074,7 @@ const SheetDesigner = (() => {
             if (!showingCustom) {
               var perNow = Number($item.find(".q-row-score").val()) || 5;
               item.fillParts = (item.fillParts.length ? item.fillParts : [{ blanks: item.blankCount || 1 }]).map(function (part) {
-                return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines }] }, perNow)[0];
+                return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines, gridCount: part.gridCount, blankStyle: part.blankStyle }] }, perNow)[0];
               });
             }
             item.blankCount = Math.max(1, fillPartBlankTotal(item.fillParts));
@@ -2529,7 +3260,8 @@ const SheetDesigner = (() => {
           pageMarginV: pageMarginSaved(sheet, "垂直"),
           pageFill: sheetPageFill(sheet.pageFill),
           sheetDone: sheetDoneOn(sheet.sheetDone),
-          inserts: sheetInserts(sheet)
+          inserts: sheetInserts(sheet),
+          freeOffsets: sheetFreeOffsets(sheet)
         };
       }
       function commitSheetUndo() {
@@ -2573,11 +3305,12 @@ const SheetDesigner = (() => {
         sheet.pageFill = sheetPageFill(snap.pageFill);
         sheet.sheetDone = sheetDoneOn(snap.sheetDone);
         sheet.inserts = normalizeSheetInserts(snap.inserts);
+        sheet.freeOffsets = normalizeFreeOffsets(snap.freeOffsets);
         $("#f-sheet-paper").val(sheetPaperName(sheet.paperSize));
         $("input[name=sheetCardLayout][value='" + sheetCardLayout(sheet.layout) + "']").prop("checked", true);
         $("#sheet-paper-label").text(sheetPaperName(sheet.paperSize) + " · " + sheetLayoutLabel(sheet.layout));
         $("#f-fill-area-style").val(fillAreaStyleValue(sheet));
-        $("input[name=cornerMark][value='" + cornerMarkName(sheet.cornerMark) + "']").prop("checked", true);
+        $("#f-corner-mark").val(cornerMarkName(sheet.cornerMark));
         $("#f-corner-count").val(cornerMarkCount(sheet));
         $("#f-choice-gap").val(sheet.choiceGap);
         $("#f-choice-option-vgap").val(sheet.choiceOptionVGap);
@@ -2632,102 +3365,83 @@ const SheetDesigner = (() => {
       });
       $("#btn-drag-mode").on("click", function () {
         sheetDrag.on = !sheetDrag.on;
-        sheetDrag.secNos = "";
-        sheetDrag.qNo = 0;
+        sheetDrag.key = "";
         sheetDrag.armed = false;
         sheetDrag.dragging = false;
-        sheetDrag.kind = "";
+        sheetDrag.ignoreClick = false;
         applySheetDragUi();
       });
-      $("#sheet-live").on("click", ".asheet-sec", function (e) {
+      $("#sheet-live").on("click", "[data-drag-key]", function (e) {
         if (!sheetDrag.on) return;
         if (sheetDrag.ignoreClick) {
           sheetDrag.ignoreClick = false;
           return;
         }
-        if ($(e.target).closest("#btn-sheet-plus").length) return;
-        var $item = $(e.target).closest(".choice-item, .blank-item, .sub-item");
-        var qNo = $item.length ? Number($item.attr("data-no")) || 0 : 0;
-        if (sheetDrag.qNo && qNo === sheetDrag.qNo) return;
-        sheetDrag.secNos = String($(this).attr("data-sec-nos") || "");
-        sheetDrag.qNo = 0;
-        sheetDrag.kind = "section";
-        applySheetDragUi();
-      });
-      $("#sheet-live").on("dblclick", ".choice-item, .blank-item, .sub-item", function (e) {
-        if (!sheetDrag.on) return;
+        var $unit = sheetDragUnitFromEvent(e);
+        if (!$unit || $unit[0] !== this) return;
         e.preventDefault();
         e.stopPropagation();
-        var $sec = $(this).closest(".asheet-sec");
-        sheetDrag.secNos = String($sec.attr("data-sec-nos") || "");
-        sheetDrag.qNo = Number($(this).attr("data-no")) || 0;
-        sheetDrag.kind = "question";
+        sheetDrag.key = String($unit.attr("data-drag-key") || "");
         applySheetDragUi();
       });
-      $("#sheet-live").on("mousedown", ".asheet-sec", function (e) {
+      $("#sheet-live").on("mousedown", "[data-drag-key]", function (e) {
         if (!sheetDrag.on || e.which !== 1) return;
-        var $sec = $(this);
-        var secNos = String($sec.attr("data-sec-nos") || "");
-        var $item = $(e.target).closest(".choice-item, .blank-item, .sub-item");
-        var qNo = $item.length ? Number($item.attr("data-no")) || 0 : 0;
-        if (sheetDrag.qNo && qNo === sheetDrag.qNo && secNos === sheetDrag.secNos) {
-          sheetDrag.armed = true;
-          sheetDrag.kind = "question";
-        } else if (!sheetDrag.qNo && secNos && secNos === sheetDrag.secNos) {
-          sheetDrag.armed = true;
-          sheetDrag.kind = "section";
-        } else {
-          sheetDrag.armed = false;
-          return;
+        var $unit = sheetDragUnitFromEvent(e);
+        if (!$unit || $unit[0] !== this) return;
+        var key = String($unit.attr("data-drag-key") || "");
+        if (!key) return;
+        if (sheetDrag.key !== key) {
+          sheetDrag.key = key;
+          applySheetDragUi();
         }
+        var off = sheetFreeOffsets(sheet)[key] || { x: 0, y: 0 };
+        sheetDrag.armed = true;
         sheetDrag.dragging = false;
         sheetDrag.startX = e.clientX;
         sheetDrag.startY = e.clientY;
+        sheetDrag.baseX = off.x;
+        sheetDrag.baseY = off.y;
+        sheetDrag.lastX = off.x;
+        sheetDrag.lastY = off.y;
         e.preventDefault();
+        e.stopPropagation();
       });
       $(document).off("mousemove.sheetDrag mouseup.sheetDrag").on("mousemove.sheetDrag", function (e) {
-        if (!$("#sheet-live").length || !sheetDrag.on || !sheetDrag.armed) return;
+        if (!$("#sheet-live").length || !sheetDrag.on || !sheetDrag.armed || !sheetDrag.key) return;
+        var scale = sheetLiveScale() || 1;
+        var dx = (e.clientX - sheetDrag.startX) / scale;
+        var dy = (e.clientY - sheetDrag.startY) / scale;
         if (!sheetDrag.dragging) {
-          if (Math.abs(e.clientX - sheetDrag.startX) < 4 && Math.abs(e.clientY - sheetDrag.startY) < 4) return;
+          if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
           sheetDrag.dragging = true;
         }
-        clearSheetDragMarks();
-        if (sheetDrag.kind === "question") {
-          $("#sheet-live .choice-item, #sheet-live .blank-item, #sheet-live .sub-item").filter(function () {
-            return Number($(this).attr("data-no")) === Number(sheetDrag.qNo);
-          }).addClass("drag-source");
-        } else {
-          $("#sheet-live .asheet-sec").filter(function () {
-            return String($(this).attr("data-sec-nos") || "") === sheetDrag.secNos;
-          }).addClass("drag-source");
-        }
-        var target = sheetDragTarget(e.clientX, e.clientY);
-        if (target && target.$el) target.$el.addClass("drag-over");
-      }).on("mouseup.sheetDrag", function (e) {
+        var nextX = Math.round(sheetDrag.baseX + dx);
+        var nextY = Math.round(sheetDrag.baseY + dy);
+        sheetDrag.lastX = nextX;
+        sheetDrag.lastY = nextY;
+        setSheetFreeOffset(sheetDrag.key, nextX, nextY);
+        var $el = $("#sheet-live [data-drag-key]").filter(function () {
+          return String($(this).attr("data-drag-key") || "") === String(sheetDrag.key);
+        });
+        $el.addClass("drag-source drag-selected");
+        applyDragOffsetToEl($el, nextX, nextY);
+      }).on("mouseup.sheetDrag", function () {
         if (!sheetDrag.armed) return;
         var dragged = sheetDrag.dragging;
+        var key = sheetDrag.key;
+        var x = sheetDrag.lastX;
+        var y = sheetDrag.lastY;
         sheetDrag.armed = false;
         sheetDrag.dragging = false;
         clearSheetDragMarks();
-        if (!dragged) return;
+        if (!dragged) {
+          applySheetDragUi();
+          return;
+        }
         sheetDrag.ignoreClick = true;
-        var target = sheetDragTarget(e.clientX, e.clientY);
-        if (!target) {
-          applySheetDragUi();
-          return;
-        }
-        var questions = collectSheetQuestions(sheet);
-        var next = questions;
-        if (sheetDrag.kind === "question" && target.kind === "question") {
-          next = moveSheetQuestion(questions, sheetDrag.qNo, target.no, target.placeAfter);
-        } else if (sheetDrag.kind === "section" && target.kind === "section") {
-          next = moveSheetSection(questions, sheetDrag.secNos.split(",").map(Number), target.nos.split(",").map(Number), target.placeAfter);
-        }
-        if (next === questions) {
-          applySheetDragUi();
-          return;
-        }
-        rewriteSheetQuestions(next);
+        setSheetFreeOffset(key, x, y);
+        applySheetDragUi();
+        commitSheetUndo();
       });
       $("#btn-side-toggle").on("click", function () {
         var collapsed = $(".designer-side-wrap").toggleClass("collapsed").hasClass("collapsed");
@@ -2805,7 +3519,7 @@ const SheetDesigner = (() => {
           var batchParts = readFillParts($("#q-gen-batch"));
           if (customOn) {
             batchParts = (batchParts.length ? batchParts : [{ prefix: "", blanks: Math.min(batchBlanks, 8), joiner: "", extraLines: 0 }]).map(function (part) {
-              return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines }] }, batchScore)[0];
+              return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines, gridCount: part.gridCount, blankStyle: part.blankStyle }] }, batchScore)[0];
             });
           }
           var batchPer = customOn ? batchScore : ((batchParts[0] && batchParts[0].scores && batchParts[0].scores[0]) || batchScore);
@@ -3112,7 +3826,7 @@ const SheetDesigner = (() => {
           var editScore = Number($("#edit-score").val()) || 5;
           if (customOn) {
             editParts = (editParts.length ? editParts : [{ prefix: "", blanks: Math.min(blanksNow, 8), joiner: "", extraLines: 0 }]).map(function (part) {
-              return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines }] }, editScore)[0];
+              return fillParts({ fillParts: [{ prefix: part.prefix, blanks: part.blanks, joiner: part.joiner, extraLines: part.extraLines, gridCount: part.gridCount, blankStyle: part.blankStyle }] }, editScore)[0];
             });
           }
           var editPer = customOn ? editScore : ((editParts[0] && editParts[0].scores && editParts[0].scores[0]) || editScore);
@@ -3364,6 +4078,8 @@ const SheetDesigner = (() => {
           pageFill: sheetPageFill(sheet.pageFill),
           sheetDone: sheetDoneOn(sheet.sheetDone),
           inserts: sheetInserts(sheet),
+          freeOffsets: sheetFreeOffsets(sheet),
+          sheetTitle: sheet.sheetTitle || "",
           designerMode: !!sheet.designerMode,
           revision: sheet.revision || 0,
           draftVersion: sheet.draftVersion || 0
@@ -3378,21 +4094,76 @@ const SheetDesigner = (() => {
         return body;
       }
       function saveDesigner(asDraft) {
-        return api("/api/sheets/" + id, { method: "PUT", body: designerPayload(asDraft) }).then(function (r) {
+        var payload = designerPayload(asDraft);
+        if (asDraft) designerPayloadSnapshot = JSON.parse(JSON.stringify(payload));
+        return api("/api/sheets/" + id, { method: "PUT", body: payload }).then(function (r) {
           if (r.data && r.data.revision != null) sheet.revision = r.data.revision;
           if (r.data && r.data.draftVersion != null) sheet.draftVersion = r.data.draftVersion;
           if (sheet.designerMode) {
             sheet.background = null;
             sheet.proof = null;
           }
-          toast(asDraft ? "已保存草稿" : "答题卡已保存");
+          if (asDraft && r.data && r.data.draftNo != null) {
+            if (!(sheet.drafts || []).length && sheet.draft) sheet.drafts = [{ no: 1, savedAt: "", data: sheet.draft }];
+            sheet.drafts = (sheet.drafts || []).filter(function (d) { return Number(d.no) !== Number(r.data.draftNo); });
+            sheet.drafts.push({ no: Number(r.data.draftNo), savedAt: "", data: designerPayloadSnapshot });
+            sheet.drafts.sort(function (a, b) { return Number(a.no) - Number(b.no); });
+            renderDraftSelect(r.data.draftNo);
+          }
+          toast(asDraft ? (r.data && r.data.draftNo != null ? "已保存为草稿" + r.data.draftNo : "已保存草稿") : "答题卡已保存");
         });
       }
+      var designerPayloadSnapshot = null;
+      function draftEntries() {
+        var list = Array.isArray(sheet.drafts) ? sheet.drafts.filter(function (d) { return d && d.data; }) : [];
+        if (!list.length && sheet.draft) list = [{ no: 1, data: sheet.draft }];
+        return list.slice().sort(function (a, b) { return Number(a.no) - Number(b.no); });
+      }
+      function renderDraftSelect(selectedNo) {
+        var $sel = $("#designer-draft-select");
+        if (!$sel.length) return;
+        var list = draftEntries();
+        var html = '<option value="">' + (list.length ? "选择草稿" : "暂无草稿") + "</option>";
+        list.forEach(function (d) {
+          html += '<option value="' + Number(d.no) + '"' + (Number(selectedNo) === Number(d.no) ? " selected" : "") + ">草稿" + Number(d.no) + "</option>";
+        });
+        $sel.html(html);
+      }
+      function restoreDraftScheme(no) {
+        var entry = draftEntries().filter(function (d) { return Number(d.no) === Number(no); })[0];
+        if (!entry) return toast("没有找到草稿" + no, "error");
+        var keep = {
+          id: sheet.id, examId: sheet.examId, subjectId: sheet.subjectId, examName: sheet.examName, subjectName: sheet.subjectName,
+          revision: sheet.revision || 0, draftVersion: sheet.draftVersion || 0, drafts: sheet.drafts, draft: sheet.draft, locked: sheet.locked
+        };
+        var data = JSON.parse(JSON.stringify(entry.data));
+        var next = Object.assign({}, sheet, data, keep);
+        if (data.designerMode) {
+          next.background = null;
+          next.proof = null;
+          next.proofPages = null;
+        }
+        try { commitSheetUndo(); } catch (e) {}
+        renderSheetEdit(id, next, { restoredDraft: Number(no) });
+        toast("已恢复草稿" + no);
+      }
+      renderDraftSelect(bootArg && bootArg.restoredDraft);
+      $("#designer-draft-select").on("change", function () {
+        var no = $(this).val();
+        if (!no) return;
+        restoreDraftScheme(no);
+      });
+      $("#btn-draft-manage").on("click", function () {
+        var sel = document.getElementById("designer-draft-select");
+        if (!draftEntries().length) return toast("还没有保存的草稿");
+        if (!sel) return;
+        sel.focus();
+        if (typeof sel.showPicker === "function") { try { sel.showPicker(); } catch (e) {} }
+      });
       $("#btn-save-sheet").on("click", function () { saveDesigner(false); });
       $("#btn-draft-sheet").on("click", function () { saveDesigner(true); });
       $("#btn-preview-sheet").off("click").on("click", function () {
-        liveSheet();
-        window.print();
+        exportDesignerPdf(true);
       });
       function syncDesignerZoomLabel() {
         $("#designer-zoom-value").text((Number($("#designer-zoom").val()) || 100) + "%");
@@ -3420,6 +4191,35 @@ const SheetDesigner = (() => {
         }).then(function (result) {
           if (!result.ok) throw new Error(result.message || "上传失败");
           var data = result.data;
+          if (!word) {
+            var pdfPages = data.pages || [];
+            var rebuilt = reconstructDesignerFromPdf(pdfPages, pdfPages, sheet);
+            if (!rebuilt) throw new Error("没有从 PDF 中识别出可编辑的答题卡内容");
+            var pdfSummary = "已从 PDF 识别 " + rebuilt.questions.length + " 题，将用编辑器还原为可编辑的答题卡。";
+            if (!confirm(pdfSummary + "\n使用此文件替换当前内容？")) return;
+            var pdfBody = {
+              revision: sheet.revision || 0,
+              draftVersion: sheet.draftVersion || 0,
+              name: sheet.name,
+              sheetTitle: rebuilt.sheetTitle || "",
+              questions: rebuilt.questions,
+              inserts: rebuilt.inserts || [],
+              background: null,
+              proof: null,
+              autoFill: false,
+              fillId: null,
+              source: mode === "source" ? data.id : null,
+              designerMode: true,
+              paperSize: rebuilt.paperSize || sheet.paperSize,
+              layout: rebuilt.layout || sheet.layout
+            };
+            ["headerStyle", "examNoMode", "examNoDigits", "cornerMark", "cornerMarkCount", "landscape", "answerLineStyle", "redCard", "sheetColor", "fillStyle", "verticalObj", "pageFill", "pageGap", "pageMargin", "pageMarginAxis", "pageMarginH", "pageMarginV"].forEach(function (k) {
+              if (rebuilt[k] !== undefined) pdfBody[k] = rebuilt[k];
+            });
+            return api("/api/sheets/" + id, { method: "PUT", body: pdfBody }).then(function () {
+              location.reload();
+            });
+          }
           var plan = SheetStudio.importPlan(data, mode);
           var summary = [data.proof ? "已匹配配套答题卡，将使用定稿 PDF 版式。" : "", plan.questions.length ? "共 " + plan.questions.length + " 题，请复核题型、分值和题区。" : "没有可识别的题号，可对照原件手动建题。"].concat(plan.warnings || []).filter(Boolean).join("\n");
           if (!confirm(summary + "\n使用此文件替换当前草稿？保存后生效。")) return;
@@ -3456,26 +4256,162 @@ const SheetDesigner = (() => {
       }
       $("#btn-import-card").on("click", function () { pickDesignerFile("card"); });
       $("#btn-import-source").on("click", function () { pickDesignerFile("source"); });
-      $("#btn-export-sheet").on("click", function () {
+      function copyInheritedCustomProperties(source, clone) {
+        var names = {};
+        var node = source;
+        while (node && node.nodeType === 1) {
+          if (node.style) {
+            for (var i = 0; i < node.style.length; i++) {
+              var prop = node.style[i];
+              if (prop && prop.indexOf("--") === 0) names[prop] = true;
+            }
+          }
+          node = node.parentElement;
+        }
+        ["--sheet-margin-h", "--sheet-page-gap", "--sheet-page-w", "--sheet-page-h", "--sheet-pad-top", "--sheet-pad-x", "--sheet-pad-bottom", "--answer-line-gap"].forEach(function (name) {
+          names[name] = true;
+        });
+        var cs = window.getComputedStyle(source);
+        Object.keys(names).forEach(function (name) {
+          var value = cs.getPropertyValue(name);
+          if (value && String(value).trim()) clone.style.setProperty(name, String(value).trim());
+        });
+      }
+
+      function captureDesignerExportDocument(sheetObj) {
+        var live = document.getElementById("sheet-live");
+        if (!live) throw new Error("预览区不存在");
+        var spec = applySheetPageMetrics(sheetObj);
+        var mm = { A3: [420, 297], A4: [210, 297], B4: [257, 364], B5: [182, 257], "8K": [390, 270] };
+        var paper = sheetPaperName(sheetObj.paperSize);
+        var size = mm[paper] || mm.B4;
+        var mmW = size[0];
+        var mmH = size[1];
+        var host = document.createElement("div");
+        host.id = "sheet-export-capture";
+        host.style.cssText = "position:fixed;left:-100000px;top:0;width:5000px;height:auto;opacity:0;pointer-events:none;z-index:-1;";
+        document.body.appendChild(host);
+        var prevLiveId = live.id;
+        try {
+          host.innerHTML = sheetExportHtml(sheetObj);
+          var pagesEl = host.querySelector(".asheet-pages");
+          if (pagesEl) {
+            pagesEl.style.transform = "none";
+            pagesEl.style.left = "0";
+            pagesEl.style.position = "relative";
+          }
+          var spread = host.querySelector(".asheet-spread");
+          if (spread) {
+            spread.style.width = "auto";
+            spread.style.height = "auto";
+          }
+          live.id = "sheet-live-paused";
+          host.id = "sheet-live";
+          host.offsetHeight;
+          try { fillChineseEssayPages(); } catch (eFill) {}
+          try {
+            var spread2 = host.querySelector(".asheet-spread");
+            if (spread2 && spread2.getAttribute("data-page-fill") === "1") {
+              Array.prototype.forEach.call(host.querySelectorAll(".asheet"), function (page) {
+                try { fillSheetPage(page); } catch (ePage) {}
+              });
+            }
+          } catch (eAdapt) {}
+          host.offsetHeight;
+          var sideNodes = host.querySelectorAll(".asheet-side");
+          if (!sideNodes.length) throw new Error("没有可导出的页面");
+          var sides = [];
+          Array.prototype.forEach.call(sideNodes, function (side) {
+            var clone = side.cloneNode(true);
+            copyInheritedCustomProperties(side, clone);
+            Array.prototype.forEach.call(clone.querySelectorAll(".sheet-insert-tools, .q-hover-bar, .sheet-add-wrap, .sec-title-eye, .sec-title-input"), function (el) {
+              if (el.parentNode) el.parentNode.removeChild(el);
+            });
+            Array.prototype.forEach.call(clone.querySelectorAll("[contenteditable]"), function (el) {
+              el.removeAttribute("contenteditable");
+            });
+            var naturalW = Math.max(1, side.offsetWidth);
+            var naturalH = Math.max(1, side.offsetHeight);
+            var cssW = mmW * 96 / 25.4;
+            var scale = cssW / naturalW;
+            sides.push({
+              html: clone.outerHTML,
+              naturalW: naturalW,
+              naturalH: naturalH,
+              scale: scale
+            });
+          });
+          return { sides: sides, paper: paper, mmW: mmW, mmH: mmH, pageGap: clampNum(sheetObj.pageGap, 0, 200, 16), padX: spec.padX };
+        } finally {
+          try {
+            host.id = "sheet-export-capture";
+            live.id = prevLiveId || "sheet-live";
+            if (host.parentNode) host.parentNode.removeChild(host);
+          } catch (eClean) {
+            try { live.id = "sheet-live"; } catch (_) {}
+          }
+        }
+      }
+
+      function exportProofPdf(sheetObj, preview) {
+        var filename = designerPdfFileName(sheetObj);
+        return fetch("/api/sheet-pdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: sheetObj.name, background: sheetObj.background, proof: sheetObj.proof, autoFill: sheetObj.autoFill, fillId: sheetObj.fillId,
+            originalSize: sheetObj.originalSize, landscape: sheetObj.landscape, paperSize: sheetObj.paperSize, layout: sheetObj.layout,
+            secretLine: sheetObj.secretLine, questions: sheetObj.questions
+          })
+        }).then(function (res) {
+          if (!res.ok) return res.json().then(function (j) { throw new Error(j.message || "导出失败"); });
+          return res.blob();
+        }).then(function (blob) {
+          if (preview) showDesignerPdfPreview(blob, filename);
+          else return downloadDesignerPdfBlob(blob, filename);
+        });
+      }
+
+      function exportDesignerPdf(preview) {
         liveSheet();
         if ((sheet.proof || sheet.background) && !sheet.designerMode) {
-          fetch("/api/sheet-pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-            name: sheet.name, background: sheet.background, proof: sheet.proof, autoFill: sheet.autoFill, fillId: sheet.fillId,
-            originalSize: sheet.originalSize, landscape: sheet.landscape, paperSize: sheet.paperSize, layout: sheet.layout,
-            secretLine: sheet.secretLine, questions: sheet.questions
-          }) }).then(function (res) {
+          return exportProofPdf(sheet, preview).catch(function (e) {
+            toast((e && e.message) || "导出失败", "error");
+          });
+        }
+        var filename = designerPdfFileName(sheet);
+        var btnExport = document.getElementById("btn-export-sheet");
+        var btnPreview = document.getElementById("btn-preview-sheet");
+        if (btnExport) btnExport.disabled = true;
+        if (btnPreview) btnPreview.disabled = true;
+        toast(preview ? "正在生成预览…" : "正在导出 PDF…");
+        return loadDesignerCssText().then(function (cssText) {
+          var captured = captureDesignerExportDocument(sheet);
+          var html = buildDesignerPdfHtml(sheet, cssText, captured);
+          return fetch("/api/designer-pdf", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ html: html, paperSize: captured.paper, name: sheet.name || "答题卡" })
+          }).then(function (res) {
             if (!res.ok) return res.json().then(function (j) { throw new Error(j.message || "导出失败"); });
             return res.blob();
           }).then(function (blob) {
-            var a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = (sheet.name || "答题卡") + ".pdf";
-            a.click();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-          }).catch(function (e) { toast(e.message || "导出失败", "error"); });
-          return;
-        }
-        window.print();
+            if (preview) showDesignerPdfPreview(blob, filename);
+            else return downloadDesignerPdfBlob(blob, filename).then(function () {
+              toast("PDF 已导出");
+            });
+          });
+        }).catch(function (e) {
+          toast((e && e.message) || "导出失败", "error");
+        }).then(function () {
+          if (btnExport) btnExport.disabled = false;
+          if (btnPreview) btnPreview.disabled = false;
+        });
+      }
+
+
+$("#btn-export-sheet").on("click", function () {
+        exportDesignerPdf(false);
       });
 
       var insertEditId = null;

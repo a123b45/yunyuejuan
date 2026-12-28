@@ -8,7 +8,7 @@ const docs = require("./lib/documents");
 const PORT = process.env.PORT || 3080;
 const sessions = new Map();
 
-app.use(express.json({ limit: "8mb" }));
+app.use(express.json({ limit: "12mb" }));
 docs.install(app, requireAuth);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public")));
@@ -604,6 +604,19 @@ app.post("/api/exams/:id/toggle-marking", requireAuth, (req, res) => {
   res.json({ ok: true, data: exam });
 });
 
+// Numbered designer drafts (草稿1, 草稿2, ...). A legacy single draft counts as 草稿1.
+function numberedDrafts(sheet) {
+  const list = Array.isArray(sheet.drafts) ? sheet.drafts.filter(d => d && d.data && Number(d.no) > 0) : [];
+  if (!list.length && sheet.draft) return [{ no: 1, savedAt: "", data: sheet.draft, legacy: true }];
+  return list;
+}
+function draftSummaries(sheet) {
+  return numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "" }));
+}
+function draftWithPages(data) {
+  return data && { ...data, fillPages: docs.pages(data.fillId), pages: docs.pages(data.background), proofPages: docs.pages(data.proof), sourcePages: docs.pages(data.source) };
+}
+
 app.get("/api/sheets", requireAuth, (req, res) => {
   const db = load();
   let list = db.sheets.slice();
@@ -611,7 +624,9 @@ app.get("/api/sheets", requireAuth, (req, res) => {
   if (req.query.subjectId) list = list.filter((s) => s.subjectId === req.query.subjectId);
   const data = list.map((s) => ({
     ...s,
-    draft:s.draft && {...s.draft,fillPages:docs.pages(s.draft.fillId),pages:docs.pages(s.draft.background),proofPages:docs.pages(s.draft.proof),sourcePages:docs.pages(s.draft.source)},
+    draft:draftWithPages(s.draft),
+    drafts: numberedDrafts(s).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", data: draftWithPages(d.data) })),
+    draftList: draftSummaries(s),
     fillPages: docs.pages(s.fillId), pages: docs.pages(s.background), proofPages: docs.pages(s.proof), sourcePages: docs.pages(s.source),
     locked: db.papers.some(p => p.scan && p.examId === s.examId && p.subjectId === s.subjectId),
     examName: (db.exams.find((e) => e.id === s.examId) || {}).name || "",
@@ -661,18 +676,23 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
   if (linked.some(p => p.scan))
     return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
-  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","designerMode"];
+  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","freeOffsets","designerMode","sheetTitle"];
   const changes = Object.fromEntries(fields.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
   if (b.saveDraft===true) {
     const problem = docs.validate(structuredClone({...sheet,...changes}),true);
     if (problem) return res.json({ok:false,message:problem});
+    const list = numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", data: d.data }));
+    const no = list.reduce((m, d) => Math.max(m, Number(d.no) || 0), 0) + 1;
+    list.push({ no, savedAt: nowText(), data: changes });
+    sheet.drafts = list;
     sheet.draft=changes;
     sheet.draftVersion=(sheet.draftVersion || 0)+1;
     save(db);
-    return res.json({ok:true,data:{draftVersion:sheet.draftVersion}});
+    return res.json({ok:true,data:{draftVersion:sheet.draftVersion,draftNo:no,draftList:draftSummaries(sheet)}});
   }
   Object.assign(sheet,changes);
   delete sheet.draft;
+  if (Array.isArray(sheet.drafts) && !sheet.drafts.length) delete sheet.drafts;
   const problem = docs.validate(sheet);
   if (problem) return res.json({ok:false,message:problem});
   if (linked.some(p => sheet.questions.some(q => p.subjectiveScores?.[q.id] > q.score)))
