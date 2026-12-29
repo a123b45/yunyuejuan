@@ -49,6 +49,20 @@ const SheetStudio = (() => {
       } else if(/补写出|补写下列|默写/.test(lines[i])) defaults(q,"填空题");
       else if(/翻译成|译成现代汉语/.test(lines[i])) defaults(q,"翻译题");
       else if(q.score>=30 && /写作|写一篇/.test(body)) defaults(q,"作文");
+      const subs=[];
+      for(let j=i+1;j<end;j++) {
+        const sm=lines[j].match(/^[（(](\d{1,2})[)）]/);
+        if(!sm) continue;
+        const scoreMark=lines[j].match(/[（(](\d+(?:\.\d+)?)分[)）]/);
+        const score=scoreMark?Number(scoreMark[1]):0;
+        subs.push({no:"("+sm[1]+")", lineCount:/补写出|补写下列|默写|空缺部分/.test(lines[i])?1:2, score, pageBreak:false});
+      }
+      if(subs.length) {
+        q.subs=subs;
+        q.subCount=subs.length;
+        q.subStyle="(1)";
+        if(subs.every(sub=>sub.score>0)) q.score=subs.reduce((n,sub)=>n+(Number(sub.score)||0),0);
+      }
       i=end-1;
     }
   }
@@ -88,7 +102,7 @@ const SheetStudio = (() => {
   function detect(pages,card) {
     if(card) pages=cardPages(pages);
     const examNumbers=new Set(card?[]:pages.flatMap(p=>p.lines.map(([t])=>numberOf(compact(t)))));
-    let kind = "解答题", points = 0, total = 0;
+    let kind = "解答题", points = 0, total = 0, sectionTitle = "";
     const found = [];
     const groups = [];
     // Mixed raster/text choice blocks may expose only the last few numbers.
@@ -105,6 +119,14 @@ const SheetStudio = (() => {
     for (const [page,p] of pages.entries()) {
       for (const [raw,x,y] of p.lines) {
         const text = raw.normalize("NFKC").replace(/\s/g,"");
+        if (!card) {
+          const neat = String(raw || "").replace(/\s+/g, " ").trim();
+          if (/^[（(][一二三四五六七八九十]+[)）]/.test(text) && text.length <= 100 && !numberOf(text))
+            sectionTitle = neat.slice(0, 100);
+          else if (/^[一二三四五六七八九十]+[、.]/.test(text) && text.length <= 80 &&
+            /阅读|语言文字|写作|作文|古诗文|现代文|积累|运用|表达/.test(text))
+            sectionTitle = neat.slice(0, 100);
+        }
         const label = text.match(/^(?:[一二三四五六七八九十]+[、.])?(?:非选择题|单项选择题|多项选择题|单选题|多选题|选择题|填空题|判断题|解答题|阅读理解|简答题|计算题|作文|写作|实验题|翻译题)/);
         const mark = text.match(/(?:每小?题|[(（]|本题)(\d+(?:\.\d+)?)分/);
         if (label) {
@@ -150,6 +172,7 @@ const SheetStudio = (() => {
             if (q.type==="客观题" && box[3]>.12) defaults(q,"解答题");
           }
         }
+        if (!card && sectionTitle) q.sectionTitle = sectionTitle;
         found.push(q);
         if (total && --total===0) points=0;
         if (found.length>=500) break;

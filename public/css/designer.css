@@ -66,6 +66,16 @@
 }
 .drag-unit.drag-source,
 [data-drag-key].drag-source { opacity: 0.7; }
+.drag-align-menu {
+  position: fixed; z-index: 3000; min-width: 160px; padding: 4px;
+  background: #fff; border: 1px solid #d0d7e2; border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .2);
+}
+.drag-align-menu button {
+  display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 5px;
+  background: transparent; color: #1f2937; font-size: 13px; text-align: left; cursor: pointer;
+}
+.drag-align-menu button:hover { background: #f0f6ff; color: #165DFF; }
 .designer-insert-actions { margin: 0 0 8px; }
 .designer-insert-actions .btn { width: 100%; }
 
@@ -180,8 +190,13 @@
 .choice-grid.cols-4 .choice-col { flex-basis: 25%; width: 25%; }
 .choice-grid.cols-5 .choice-col { flex-basis: 20%; width: 20%; }
 .choice-grid.cols-2 .choice-col + .choice-col { position: relative; left: calc(var(--choice-item-pos, 50%) - 50%); }
+.choice-grid.choice-left-gap .choice-col { flex: 0 0 var(--choice-left-gap, 100px); width: var(--choice-left-gap, 100px); }
+.choice-grid.choice-left-gap.cols-2 .choice-col + .choice-col { left: 0; }
+.choice-grid.choice-left-gap .choice-item { white-space: nowrap; }
 .choice-item, .blank-item, .sub-item { position: relative; }
 .choice-item { padding: 0 8px; }
+.asheet .choice-item.choice-align-center { text-align: center; justify-content: center; }
+.asheet .choice-item.choice-align-right { text-align: right; justify-content: flex-end; }
 .asheet .choice-item.choice-many { white-space: nowrap; }
 .asheet .choice-item.choice-many .bubble { margin-right: calc(var(--choice-gap, 6px) / 2); }
 .asheet .choice-item.choice-many .bubble:last-of-type { margin-right: 0; }
@@ -194,6 +209,7 @@
 .blank-item.cols-2 { width: 50%; }
 .blank-item.cols-3 { width: 33.33%; }
 .blank-item.cols-4 { width: 25%; }
+.blank-item.cols-5 { width: 20%; }
 .blank-item { width: 100%; padding: 4px 8px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 6px; }
 .blank-item b { flex: 0 0 auto; line-height: var(--answer-line-gap, 18px); }
 .blank-slots { flex: 1; min-width: 0; }
@@ -204,6 +220,7 @@
 .blank-item.fill-custom-item.fill-grid-item { padding-left: 0; padding-right: 0; }
 .fill-custom-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; row-gap: 4px; }
 .fill-custom-line b, .fill-custom-line .sub-score, .fill-prefix, .fill-joiner { flex: 0 0 auto; font-weight: normal; line-height: var(--answer-line-gap, 18px); }
+.fill-prefix { white-space: pre-wrap; }
 .fill-custom-line .fill-blank { flex: 1; min-width: 36px; }
 .blank-item .fill-blank.fill-box { border: 1px solid #a85b6b; }
 .asheet.white .blank-item .fill-blank.fill-box { border-color: #999; }
@@ -226,7 +243,7 @@
 .q-fill-extra-field, .q-fill-grid-field { display: inline-flex; align-items: center; gap: 4px; }
 .q-fill-part-tail { order: 3; flex: 1 0 100%; }
 .q-fill-part-del { order: 2; }
-.q-fill-part-preview { color: #ff4fa3; font-size: 12px; line-height: 18px; display: block; align-self: stretch; max-width: 100%; }
+.q-fill-part-preview { color: #ff4fa3; font-size: 12px; line-height: 18px; display: block; align-self: stretch; max-width: 100%; white-space: pre-wrap; }
 .q-fill-part-preview-boxes { line-height: 30px; }
 .q-fill-preview-box {
   display: inline-block; width: 25px; height: 30px; box-sizing: border-box;
@@ -252,7 +269,9 @@
 .q-edit-dialog { width: 760px; max-width: calc(100vw - 24px); }
 #q-edit-title .edit-q-no { width: 64px; height: 28px; display: inline-block; margin: 0 4px; text-align: center; vertical-align: middle; }
 #m-q-edit .modal-title { display: inline-block; vertical-align: middle; }
-#m-q-edit .modal-header .q-edit-hide-title { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 0 14px; font-weight: normal; vertical-align: middle; white-space: nowrap; }
+#m-q-edit .modal-header .q-edit-hide-title,
+#m-q-edit .modal-header .q-edit-hide-question { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 0 14px; font-weight: normal; vertical-align: middle; white-space: nowrap; }
+#m-q-edit .modal-header .q-edit-hide-question { margin-left: 0; }
 .q-edit-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; }
 .q-edit-form label { margin: 0; font-weight: normal; white-space: nowrap; }
 .q-edit-form .form-control { width: auto; min-width: 72px; display: inline-block; }
@@ -278,7 +297,13 @@
 .sub-item:has(.sub-part:hover) > .q-hover-bar { display: none; }
 .q-sub-hover { top: 0; right: 2px; }
 .sub-lines i { display: block; height: 18px; border-bottom: 1px solid #c48b97; }
+.asheet.has-balance-layout .sub-lines i,
+.asheet.has-balance-layout .sub-item.answer .sub-lines i,
+.asheet.has-balance-layout .sub-item.answer .sub-first i {
+  height: var(--answer-line-gap, 18px);
+}
 .asheet .sub-item.answer .sub-lines i { height: var(--answer-line-gap, 18px); }
+.asheet:not(.has-balance-layout) .sub-item.answer .sub-lines i { height: 18px; }
 .asheet.line-compact .sub-item.answer { padding: 0; }
 .asheet.line-compact .sub-item.answer > b { display: block; margin: 2px 4px 0; font-weight: normal; }
 .asheet.line-compact .sub-item.answer .sub-first { display: flex; align-items: flex-end; gap: 4px; padding-left: 4px; }
@@ -535,9 +560,12 @@
 .q-gen-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .q-gen-line label { margin: 0; font-weight: normal; white-space: nowrap; }
 .q-gen-line .form-control { width: auto; min-width: 72px; display: inline-block; }
+.q-gen-independent-gap { display: inline-flex; align-items: center; gap: 4px; }
+.q-gen-left-gap { display: inline-flex; align-items: center; gap: 4px; }
 .q-gen-line .q-gen-title { flex: 1; min-width: 220px; }
 .q-gen-line .q-gen-no { width: 58px; min-width: 58px; }
 .q-gen-batch { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: 8px; }
+.q-gen-line-break { flex: 1 0 100%; height: 0; }
 .q-gen-batch .form-control { width: auto; min-width: 72px; display: inline-block; }
 .q-gen-batch .q-gen-no { width: 58px; min-width: 58px; }
 .q-gen-batch label { margin: 0; font-weight: normal; white-space: nowrap; }
@@ -738,3 +766,73 @@
 .designer-pdf-frame { display: block; width: 100%; height: calc(100% - 52px); border: 0; background: #f8fafc; }
 .designer-bar .designer-draft-select { width: auto; min-width: 96px; height: 30px; margin-left: 4px; display: inline-block; padding: 2px 6px; font-size: 12px; }
 .designer-bar #btn-draft-manage { margin-left: 8px; }
+
+/* 导入试卷和答题卡：左侧试卷/答案，右侧答题卡 */
+.designer-body.with-source .designer-source-pane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #f4f6f9; border-right: 1px solid #d5dbe3; }
+.designer-body.with-source #sheet-live { flex: 1 1 0; min-width: 0; }
+.designer-body.with-source.source-collapsed .designer-source-pane { display: none; }
+.designer-source-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #fff; border-bottom: 1px solid #e1e6ec; font-size: 13px; }
+.designer-source-head .muted { flex: 1; color: #64748b; font-size: 12px; }
+.designer-source-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
+.designer-source-scroll img { display: block; width: 100%; height: auto; margin: 0 0 10px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.designer-source-label { font-weight: bold; font-size: 13px; color: #1f2937; margin: 4px 0 6px; padding-left: 6px; border-left: 3px solid #2f6fed; }
+.designer-source-missing { color: #b45309; background: #fff7ed; border: 1px dashed #fdba74; padding: 14px; margin-bottom: 10px; font-size: 13px; }
+.designer-source-expand { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 5; writing-mode: vertical-rl; padding: 10px 4px; border: 1px solid #cbd5e1; background: #fff; border-radius: 0 4px 4px 0; font-size: 12px; }
+.designer-body { position: relative; }
+.pair-import-mask { position: fixed; inset: 0; background: rgba(15,23,42,.35); z-index: 3000; display: flex; align-items: center; justify-content: center; }
+.pair-import-dialog { width: 460px; max-width: 92vw; background: #fff; border-radius: 6px; padding: 16px 18px; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.pair-import-dialog h4 { margin: 0 0 8px; }
+.pair-import-row { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.pair-import-row label { width: 40px; margin: 0; }
+.pair-import-row input[type=file] { flex: 1; min-width: 0; }
+.pair-file-name { display: none; }
+.pair-import-msg { min-height: 20px; color: #b45309; font-size: 12px; }
+.pair-import-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+/* Balanced layout: fill-in item spacing cap (~6mm) */
+.asheet.has-balance-layout .blank-item.fill-custom-item { margin-bottom: 0; }
+.asheet.has-balance-layout .asheet-sec .blank-item.fill-custom-item + .blank-item.fill-custom-item,
+.asheet.has-balance-layout .asheet-sec .fill-custom + .blank-item { margin-top: 4px; }
+
+
+/* Balanced layout: never flex-shrink handwriting lines below planned gap */
+.asheet.has-balance-layout .sub-lines i,
+.asheet.has-balance-layout .sub-item.answer .sub-lines i,
+.asheet.has-balance-layout .sub-item.answer .sub-first i,
+.asheet.has-balance-layout .sub-item.answer.no-parallel .sub-first i,
+.asheet.has-balance-layout.line-compact .sub-item.answer .sub-first i {
+  height: var(--answer-line-gap, 18px) !important;
+  min-height: var(--answer-line-gap, 18px) !important;
+  max-height: var(--answer-line-gap, 18px) !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box;
+}
+.asheet.has-balance-layout .asheet-sec,
+.asheet.has-balance-layout .sub-grid,
+.asheet.has-balance-layout .sub-item,
+.asheet.has-balance-layout .sub-part,
+.asheet.has-balance-layout .sub-lines,
+.asheet.has-balance-layout .blank-grid,
+.asheet.has-balance-layout .blank-item {
+  flex-shrink: 0;
+  min-height: auto;
+}
+.asheet.has-balance-layout .asheet-answers,
+.asheet.has-balance-layout .asheet-answer,
+.asheet.has-balance-layout .asheet-qframe {
+  flex-shrink: 0;
+  min-height: auto;
+}
+.asheet.has-balance-layout .asheet-answer:last-child {
+  flex: 0 0 auto;
+  min-height: auto;
+}
+.asheet.has-balance-layout .asheet-qframe {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+/* Align non-essay answer frames: inner frame grows with the outer answer box */
+.asheet.has-balance-layout .asheet-answer:not(.choice-answer) > .asheet-qframe {
+  flex: 1 1 auto;
+}

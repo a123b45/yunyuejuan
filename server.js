@@ -676,7 +676,7 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
   if (linked.some(p => p.scan))
     return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
-  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","freeOffsets","designerMode","sheetTitle"];
+  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","freeOffsets","designerMode","sheetTitle","layoutPlan","layoutWarning"];
   const changes = Object.fromEntries(fields.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
   if (b.saveDraft===true) {
     const problem = docs.validate(structuredClone({...sheet,...changes}),true);
