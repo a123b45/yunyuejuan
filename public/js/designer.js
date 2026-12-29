@@ -657,11 +657,11 @@ const SheetDesigner = (() => {
     if (!subs.length) return "";
     var style = subStyleName(item.subStyle);
     var noCls = cls.replace("lines", "no");
-    return '<div class="q-answer-subs">' + subs.map(function (sub, i) {
+    return '<details class="q-subs-more"><summary>小题行数已按答案自动生成（共 ' + subs.length + ' 小题，' + subs.reduce(function (n, s) { return n + (Number(s.lineCount) || 0); }, 0) + ' 行），需要时展开调整</summary><div class="q-answer-subs">' + subs.map(function (sub, i) {
       return '<span class="q-answer-sub"><input class="form-control input-sm q-sub-no ' + noCls + '" value="' + escAttr(answerSubLabel(style, i + 1, sub)) + '">' +
         '<input class="form-control input-sm q-gen-no ' + cls + '" value="' + sub.lineCount + '"><span>行</span>' +
         '<input class="form-control input-sm q-gen-no ' + cls.replace("lines", "score") + '" value="' + sub.score + '"><span>分</span></span>';
-    }).join("") + "</div>";
+    }).join("") + "</div></details>";
   }
 
   function readAnswerSubs($root, cls) {
@@ -812,15 +812,17 @@ const SheetDesigner = (() => {
     var box = preview.blankStyle === "方格";
     return '<div class="q-fill-part' + (blanks >= 2 ? " multi" : "") + '"><div class="q-fill-part-line">' +
       '<label>填空</label><input class="form-control input-sm q-gen-no q-fill-part-blanks" value="' + blanks + '"><label>处</label>' +
-      '<span class="q-fill-part-scores">' + fillPartScoreHtml(scores) + "</span>" +
       '<span class="q-fill-part-tail"><label>前缀</label><input class="form-control input-sm q-fill-prefix" value="' + escAttr(preview.prefix) + '">' +
-      '<select class="form-control input-sm q-fill-part-prefix-mode"><option value="并行"' + (preview.prefixMode === "并行" ? " selected" : "") + '>并行</option><option value="另开"' + (preview.prefixMode === "另开" ? " selected" : "") + '>另开</option></select>' +
       '<label>填空方式</label><select class="form-control input-sm q-fill-part-style">' +
       '<option value="横线"' + (preview.blankStyle === "横线" ? " selected" : "") + '>横线</option>' +
       '<option value="方格"' + (preview.blankStyle === "方格" ? " selected" : "") + '>方格</option></select>' +
-      '<label>间隔</label><input class="form-control input-sm q-fill-joiner" value="' + escAttr(preview.joiner) + '">' +
+      '<details class="q-fill-more"><summary>更多格式</summary>' +
+      '<span class="q-fill-more-fields"><span class="q-fill-part-scores">' + fillPartScoreHtml(scores) + "</span>" +
+      '<select class="form-control input-sm q-fill-part-prefix-mode"><option value="并行"' + (preview.prefixMode === "并行" ? " selected" : "") + '>并行</option><option value="另开"' + (preview.prefixMode === "另开" ? " selected" : "") + '>另开</option></select>' +
+      '<span class="q-fill-joiner-field"><label>间隔</label><input class="form-control input-sm q-fill-joiner" value="' + escAttr(preview.joiner) + '"></span>' +
       '<span class="q-fill-extra-field"' + (box ? ' style="display:none"' : "") + '><label>行数</label><input class="form-control input-sm q-gen-no q-fill-extra" value="' + preview.extraLines + '"></span>' +
       '<span class="q-fill-grid-field"' + (box ? "" : ' style="display:none"') + '><label>方格数量</label><input class="form-control input-sm q-gen-no q-fill-grid-count" value="' + preview.gridCount + '"></span>' +
+      '</span></details>' +
       '</span></div>' +
       '<div class="q-fill-part-preview">' + fillPartPreviewHtml(preview) + "</div></div>";
   }
@@ -2274,12 +2276,19 @@ function sheetPreviewHtml(sheet) {
     page.style.height = locked + "px";
     page.classList.add("page-fit");
     var api = typeof SheetBalanceLayout !== "undefined" ? SheetBalanceLayout : null;
-    var hasPlan = typeof sheet !== "undefined" && sheet.layoutPlan && sheet.layoutPlan.gapPx;
-    var planned = hasPlan ? sheet.layoutPlan.gapPx : ((typeof sheet !== "undefined" && sheet.answerLineGap) || null);
-    var baseGap = parseFloat(page.style.getPropertyValue("--answer-line-gap")) || planned || (api ? api.LINE_GAP_TARGET_PX : 29);
-    if (api) baseGap = Math.max(api.LINE_GAP_MIN_PX, Math.min(api.LINE_GAP_MAX_PX, baseGap));
+    // fillSheetPage 在 SheetDesigner 顶层，拿不到 renderSheetEdit 闭包里的 sheet。
+    var live = (typeof window !== "undefined" && window.__yyjSheet) ? window.__yyjSheet : null;
+    var sideGap = (live && Number(live.answerLineGap) > 0) ? Number(live.answerLineGap) : null;
+    var hasPlan = !!(live && live.layoutPlan && live.layoutPlan.gapPx);
+    var planned = sideGap || (hasPlan ? live.layoutPlan.gapPx : null);
+    var baseGap = sideGap || parseFloat(page.style.getPropertyValue("--answer-line-gap")) || planned || (api ? api.LINE_GAP_TARGET_PX : 29);
+    // 自适应可以从底稿的紧凑行距（如 18px）向上拉开，只受上限约束；不因低于 6mm 而先抬高或拒绝。
+    // 右侧栏手动改过行距后，显示行距锁定为该值，自适应不再拉开。
+    var manualGap = !!(live && live.answerLineGapManual);
+    if (api) baseGap = Math.min(api.LINE_GAP_MAX_PX, Math.max(12, baseGap));
     var target = sheetFillTarget(page);
     setPageLineGap(page, baseGap);
+    if (manualGap) return;
     if (sheetContentBottom(page) >= target - 2) return;
     var lo = 0;
     var maxExtra = api ? Math.max(0, api.LINE_GAP_MAX_PX - baseGap) : 4;
@@ -2920,6 +2929,8 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
       return prepareImportedPdfSheet(res.data);
     }).then(function (sheet) {
       if (!sheet) return toast("答题卡不存在", "error");
+      // 已保存的右侧栏行距在重新打开后继续优先；手动标记还会禁止自适应拉开。
+      if (sheet.answerLineGapManual || Number(sheet.answerLineGap) > 0) sheet._honorLineGap = true;
       var qRows = (sheet.questions || []).map(questionRowHtml).join("");
       var nextNo = (sheet.questions || []).reduce(function (n, q) { return Math.max(n, Number(q.no) || 0); }, 0) + 1;
       var sheetColor = sheetColorName(sheet.sheetColor);
@@ -2948,6 +2959,15 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
               '<label class="side-check"><input type="radio" name="sheetCardLayout" value="两栏"' + (sheetCardLayout(sheet.layout) !== "三栏" ? " checked" : "") + "> 一面两页</label>" +
               '<label class="side-check"><input type="radio" name="sheetCardLayout" value="三栏"' + (sheetCardLayout(sheet.layout) === "三栏" ? " checked" : "") + "> 一面三页</label>" +
             "</div>" +
+            "<h5>填涂区样式</h5>" +
+            '<div class="form-group"><select class="form-control input-sm" id="f-fill-area-style">' +
+            [["填涂", "单准考证号"], ["粘贴", "单条码"], ["填涂与粘贴", "准考证号+条码"], ["左中右", "学号+条码"], ["手写条码", "手写准考证号+条码"], ["样例条码", "准考证号框+条码"]].map(function (item) {
+              return '<option value="' + item[0] + '"' + (fillAreaStyle === item[0] ? " selected" : "") + ">" + item[1] + "</option>";
+            }).join("") +
+            "</select></div>" +
+            "<h5>模板</h5>" +
+            '<div class="form-group"><select class="form-control input-sm" id="f-style-template" title="选择后把该模板的版式外观套用到当前答题卡，题目内容不变">' + styleTemplateSelectHtml(sheet) + "</select></div>" +
+            '<details class="designer-advanced" id="designer-advanced"' + (window.__yyjAdvancedOpen ? " open" : "") + "><summary>高级设置</summary>" +
             '<div class="form-group"><label>页间距离（px）</label><input class="form-control input-sm" id="f-page-gap" type="number" min="0" max="200" step="1" value="' + pageGap + '"></div>' +
             '<div class="form-group"><label>页边距离（px）</label><div class="designer-inline-row">' +
               '<select class="form-control input-sm" id="f-page-margin-axis" aria-label="页边距离方向">' +
@@ -2957,12 +2977,6 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
               '<input class="form-control input-sm" id="f-page-margin" type="number" min="0" max="200" step="1" value="' + pageMargin + '" aria-label="页边距离数值">' +
               '<button type="button" class="btn btn-pri btn-sm" id="btn-save-page-margin">保存</button>' +
             '</div></div>' +
-            "<h5>填涂区样式</h5>" +
-            '<div class="form-group"><select class="form-control input-sm" id="f-fill-area-style">' +
-            [["填涂", "单准考证号"], ["粘贴", "单条码"], ["填涂与粘贴", "准考证号+条码"], ["左中右", "学号+条码"], ["手写条码", "手写准考证号+条码"], ["样例条码", "准考证号框+条码"]].map(function (item) {
-              return '<option value="' + item[0] + '"' + (fillAreaStyle === item[0] ? " selected" : "") + ">" + item[1] + "</option>";
-            }).join("") +
-            "</select></div>" +
             "<h5>四角对齐样式</h5>" +
             '<div class="form-group"><select class="form-control input-sm" id="f-corner-mark">' +
             [["竖块", "四角黑色竖块"], ["横块", "四角黑色横块"], ["无", "无"]].map(function (item) {
@@ -2992,6 +3006,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
               '<div class="form-group"><label>行间距</label><input class="form-control input-sm" id="f-answer-line-gap" value="' + (typeof SheetBalanceLayout!=="undefined"&&SheetBalanceLayout.sheetDisplayLineGapPx?SheetBalanceLayout.sheetDisplayLineGapPx(sheet):clampNum(sheet.answerLineGap,12,40,18)) + '"></div>' +
               '<div class="form-group"><label>行样式</label><select class="form-control input-sm" id="f-answer-line-style"><option' + (answerLineStyle(sheet.answerLineStyle) !== "紧凑" ? " selected" : "") + '>开放</option><option' + (answerLineStyle(sheet.answerLineStyle) === "紧凑" ? " selected" : "") + '>紧凑</option></select></div>' +
             "</div>" +
+            "</details>" +
             '<div class="sheet-drag-bar"><span>页面自适应</span>' +
               '<button type="button" class="drag-switch' + (sheetPageFill(sheet.pageFill) ? " on" : "") + '" id="btn-page-fill" aria-pressed="' + (sheetPageFill(sheet.pageFill) ? "true" : "false") + '" title="开启后不改行数和题目，让每页题目自适应铺满页面。"><span class="drag-switch-knob"></span></button>' +
             "</div>" +
@@ -3061,13 +3076,6 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
           "</div></div></div>"
       );
       function liveSheet() {
-        if (sheet && sheet.layoutPlan && (sheet.layoutPlan.invalid || sheet._needsRebalance)) {
-          sheet._needsRebalance = false;
-          rebalanceSheetLayout({ force: true });
-        } else if (sheet && sheet._needsRebalance && (sheet.layoutPlan || sheet.designerMode)) {
-          sheet._needsRebalance = false;
-          rebalanceSheetLayout({ force: true });
-        }
         sheet.paperSize = sheetPaperName($("#f-sheet-paper").val() || sheet.paperSize);
         sheet.layout = sheetCardLayout($("input[name=sheetCardLayout]:checked").val() || sheet.layout);
         $("#sheet-paper-label").text(sheet.paperSize + " · " + sheetLayoutLabel(sheet.layout));
@@ -3095,6 +3103,17 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         sheet.pageMarginAxis = $("#f-page-margin-axis").val() === "垂直" ? "垂直" : "水平";
         sheet.pageFill = sheetPageFill(sheet.pageFill);
         sheet.questions = collectSheetQuestions(sheet);
+        // 先读入右侧栏当前值，再按需要重新分页，手动行距当次即生效。
+        if (sheet && sheet.layoutPlan && (sheet.layoutPlan.invalid || sheet._needsRebalance)) {
+          sheet._needsRebalance = false;
+          rebalanceSheetLayout({ force: true });
+        } else if (sheet && sheet._needsRebalance && (sheet.layoutPlan || sheet.designerMode)) {
+          sheet._needsRebalance = false;
+          rebalanceSheetLayout({ force: true });
+        }
+        if (sheet && sheet._honorLineGap && sheet.layoutPlan && !sheet.layoutPlan.invalid && Number(sheet.answerLineGap) > 0 && Number(sheet.layoutPlan.gapPx) !== Number(sheet.answerLineGap)) {
+          sheet.layoutPlan.gapPx = Number(sheet.answerLineGap);
+        }
         $("#f-choice-gap-wrap").toggle((sheet.questions || []).some(function (q) { return q.qType === "选择题" || q.qType === "判断题"; }));
         $("#f-answer-gap-wrap").toggle((sheet.questions || []).some(function (q) { return q.qType === "解答题"; }));
         $("#sheet-live").html(sheetPreviewHtml(sheet));
@@ -3110,6 +3129,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
       }
 
       var summaryCollapsed = {};
+      var summaryExpandChoice = {};
       function syncQuestionSummary(sheet) {
         var qs = sheet.questions || [];
         var total = qs.reduce(function (n, q) { return n + (Number(q.score) || 0); }, 0);
@@ -3129,7 +3149,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
             groupMap[name].items.push(q);
           });
           html += groups.map(function (g) {
-            var collapsed = !!summaryCollapsed[g.name];
+            var collapsed = summaryExpandChoice[g.name] ? !!summaryCollapsed[g.name] : true;
             return '<div class="designer-q-group' + (collapsed ? " collapsed" : "") + '" data-name="' + escAttr(g.name) + '">' +
               '<div class="designer-q-group-head" role="button" tabindex="0" aria-expanded="' + (collapsed ? "false" : "true") + '" title="点击折叠/展开">' +
               '<span class="designer-q-group-name">' + escHtml(g.name) + '</span>' +
@@ -3147,6 +3167,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         var $group = $(this).closest(".designer-q-group");
         var name = String($group.attr("data-name") || "");
         var collapsed = !$group.hasClass("collapsed");
+        summaryExpandChoice[name] = true;
         summaryCollapsed[name] = collapsed;
         $group.toggleClass("collapsed", collapsed);
         $(this).attr("aria-expanded", collapsed ? "false" : "true");
@@ -3229,6 +3250,16 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
       $(window).off("resize.sheetSpread").on("resize.sheetSpread", fitSheetSpread);
       $(".designer-side").on("change input", "input,select,textarea", function () {
         if (restoringSheet) return;
+        if (this.id === "f-style-template") {
+          var tplKey = $(this).val() || "";
+          if (tplKey && applyStyleTemplateChoice(tplKey)) toast("已套用模板外观，题目内容不变");
+          else sheet.styleTemplateKey = "";
+        }
+        if (this.id === "f-answer-line-gap" && sheet) {
+          sheet._honorLineGap = true;
+          sheet.answerLineGapManual = true;
+          sheet._needsRebalance = true;
+        }
         if (this.id === "f-page-margin-axis") {
           var axis = $(this).val() === "垂直" ? "垂直" : "水平";
           $("#f-page-margin").val(pageMarginValue(sheet, axis));
@@ -3248,6 +3279,9 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
       });
       $(".designer-side").on("change", "input,select,textarea", function () {
         commitSheetUndo();
+      });
+      $(".designer-side").on("toggle", "#designer-advanced", function () {
+        window.__yyjAdvancedOpen = !!this.open;
       });
       $(".designer-side").on("blur", "#f-digits", function () {
         commitSheetUndo();
@@ -3637,6 +3671,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
           choiceItemGap: choiceItemPos(sheet.choiceItemGap),
           choiceItemVGap: freeNum(sheet.choiceItemVGap, 0),
           answerLineGap: (typeof SheetBalanceLayout!=="undefined"&&SheetBalanceLayout.sheetDisplayLineGapPx?SheetBalanceLayout.sheetDisplayLineGapPx(sheet):clampNum(sheet.answerLineGap,12,40,18)),
+          answerLineGapManual: !!sheet.answerLineGapManual,
           answerLineStyle: answerLineStyle(sheet.answerLineStyle),
           pageGap: clampNum(sheet.pageGap, 0, 200, 16),
           pageMarginAxis: sheet.pageMarginAxis === "垂直" ? "垂直" : "水平",
@@ -3681,6 +3716,8 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         sheet.choiceItemGap = choiceItemPos(snap.choiceItemGap);
         sheet.choiceItemVGap = freeNum(snap.choiceItemVGap, 0);
         sheet.answerLineGap = clampNum(snap.answerLineGap, 12, 40, 18);
+        sheet.answerLineGapManual = !!snap.answerLineGapManual;
+        sheet._honorLineGap = !!snap.answerLineGapManual || !!sheet._honorLineGap;
         sheet.answerLineStyle = answerLineStyle(snap.answerLineStyle);
         sheet.pageGap = clampNum(snap.pageGap, 0, 200, 16);
         sheet.pageMarginAxis = snap.pageMarginAxis === "垂直" ? "垂直" : "水平";
@@ -4303,6 +4340,20 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         }
         return html;
       }
+      function openQuestionSettingsByNo(no) {
+        no = Number(no);
+        liveSheet();
+        var q = (sheet.questions || []).filter(function (item) { return Number(item.no) === no; })[0];
+        if (!q) return false;
+        $("#q-edit-title").html('第<input id="edit-q-no" class="form-control input-sm edit-q-no" value="' + no + '">题设置');
+        var sectionHidden = sectionTitleHiddenForNo(sheet, no);
+        $("#q-edit-form").attr("data-no", no).attr("data-hide-title", sectionHidden ? "1" : "0").html(questionEditHtml(q));
+        restoreHideTitleCheck($("#q-edit-form"));
+        $("#m-q-edit .modal-header #edit-hide-title").prop("checked", sectionHidden);
+        $("#m-q-edit .modal-header #edit-hide-question").prop("checked", !!q.hideQuestion);
+        $("#m-q-edit").modal("show");
+        return true;
+      }
       $("#sheet-live").on("click", ".btn-q-edit", function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -4588,6 +4639,7 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
           choiceItemGap: sheet.choiceItemGap,
           choiceItemVGap: sheet.choiceItemVGap,
           answerLineGap: sheet.answerLineGap,
+          answerLineGapManual: !!sheet.answerLineGapManual,
           answerLineStyle: sheet.answerLineStyle,
           pageGap: clampNum(sheet.pageGap, 0, 200, 16),
           pageMarginAxis: sheet.pageMarginAxis === "垂直" ? "垂直" : "水平",
@@ -4629,16 +4681,32 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
             sheet.drafts = (sheet.drafts || []).filter(function (d) { return Number(d.no) !== Number(r.data.draftNo); });
             sheet.drafts.push({ no: Number(r.data.draftNo), savedAt: "", data: designerPayloadSnapshot });
             sheet.drafts.sort(function (a, b) { return Number(a.no) - Number(b.no); });
+            chineseFinalKept.forEach(function (d) {
+              if (!sheet.drafts.some(isChineseFinalDraft)) sheet.drafts.unshift(d);
+            });
             renderDraftSelect(r.data.draftNo);
           }
           toast(asDraft ? (r.data && r.data.draftNo != null ? "已保存为草稿" + r.data.draftNo : "已保存草稿") : "答题卡已保存");
         });
       }
       var designerPayloadSnapshot = null;
+      var chineseFinalKept = (Array.isArray(sheet.drafts) ? sheet.drafts : []).filter(function (d) { return d && d.data && String(d.label || "").trim() === "语文定稿"; });
+      function isChineseFinalDraft(d) {
+        return !!d && String(d.label || "").trim() === "语文定稿";
+      }
+      function draftKey(d) { return String(d && d.no); }
       function draftEntries() {
         var list = Array.isArray(sheet.drafts) ? sheet.drafts.filter(function (d) { return d && d.data; }) : [];
         if (!list.length && sheet.draft) list = [{ no: 1, data: sheet.draft }];
-        return list.slice().sort(function (a, b) { return Number(a.no) - Number(b.no); });
+        // 「语文定稿」 always comes first; the others keep their numbered order.
+        return list.slice().sort(function (a, b) {
+          var af = isChineseFinalDraft(a) ? 0 : 1, bf = isChineseFinalDraft(b) ? 0 : 1;
+          if (af !== bf) return af - bf;
+          return (Number(a.no) || 0) - (Number(b.no) || 0);
+        });
+      }
+      function draftTitle(d) {
+        return (d && d.label && String(d.label).trim()) ? String(d.label).trim() : ("草稿" + Number(d && d.no));
       }
       function renderDraftSelect(selectedNo) {
         var $sel = $("#designer-draft-select");
@@ -4646,12 +4714,13 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         var list = draftEntries();
         var html = '<option value="">' + (list.length ? "选择草稿" : "暂无草稿") + "</option>";
         list.forEach(function (d) {
-          html += '<option value="' + Number(d.no) + '"' + (Number(selectedNo) === Number(d.no) ? " selected" : "") + ">草稿" + Number(d.no) + "</option>";
+          var title = draftTitle(d);
+          html += '<option value="' + escAttr(draftKey(d)) + '"' + (selectedNo != null && selectedNo !== "" && String(selectedNo) === draftKey(d) ? " selected" : "") + ">" + escHtml(title) + "</option>";
         });
         $sel.html(html);
       }
       function restoreDraftScheme(no) {
-        var entry = draftEntries().filter(function (d) { return Number(d.no) === Number(no); })[0];
+        var entry = draftEntries().filter(function (d) { return draftKey(d) === String(no); })[0];
         if (!entry) return toast("没有找到草稿" + no, "error");
         var keep = {
           id: sheet.id, examId: sheet.examId, subjectId: sheet.subjectId, examName: sheet.examName, subjectName: sheet.subjectName,
@@ -4659,14 +4728,21 @@ function reconstructDesignerFromPdf(pages, meta, sheet) {
         };
         var data = JSON.parse(JSON.stringify(entry.data));
         var next = Object.assign({}, sheet, data, keep);
+        // 底稿参数完整覆盖当前状态：草稿里没有的布局状态不能残留上一状态。
+        ["layoutPlan", "layoutWarning", "styleTemplateKey", "freeOffsets", "_needsRebalance", "_honorLineGap", "answerLineGapManual"].forEach(function (k) {
+          if (!Object.prototype.hasOwnProperty.call(data, k)) delete next[k];
+        });
+        // 恢复后以底稿自己的行距为准，之后的重新分页不得改写它。
+        next._honorLineGap = true;
+        next._needsRebalance = false;
         if (data.designerMode) {
           next.background = null;
           next.proof = null;
           next.proofPages = null;
         }
         try { commitSheetUndo(); } catch (e) {}
-        renderSheetEdit(id, next, { restoredDraft: Number(no) });
-        toast("已恢复草稿" + no);
+        renderSheetEdit(id, next, { restoredDraft: draftKey(entry) });
+        toast("已恢复" + draftTitle(entry));
       }
       renderDraftSelect(bootArg && bootArg.restoredDraft);
       $("#designer-draft-select").on("change", function () {
@@ -5443,6 +5519,15 @@ $("#btn-export-sheet").on("click", function () {
             var content = text.replace(/[“”"\s，,；;]/g, "");
             part.gridCount = Math.max(1, Math.min(30, content.length || 1));
           }
+          // 单行书写的填空（如含义/背景/现象）按答案长度补续行；改为、逗号分空仍保持一行。
+          if (!box && !change && part.blanks === 1 && /[:：]/.test(prefix)) {
+            var written = String(text || "").replace(/\s+/g, "").trim();
+            if (written) {
+              var partScore = (Number(score) || 0) / Math.max(1, segments.length);
+              var need = solutionLinesFor([written], partScore);
+              part.extraLines = Math.max(0, Math.min(12, need - 1));
+            }
+          }
           return part;
         });
         var total = parts.reduce(function (n, p) { return n + p.blanks; }, 0) || 1;
@@ -5450,12 +5535,18 @@ $("#btn-export-sheet").on("click", function () {
         parts.forEach(function (p) { for (var b = 0; b < p.blanks; b++) p.scores.push(each); });
         return parts;
       }
-      function solutionLinesFor(lines) {
+      function solutionLinesFor(lines, score) {
         var api = typeof SheetBalanceLayout !== "undefined" ? SheetBalanceLayout : null;
-        if (api && api.solutionLinesFor) return api.solutionLinesFor(answerContentLines(lines), sheet);
         var body = answerContentLines(lines);
-        var n = estimateAnswerLines(body, 28);
-        return Math.max(2, Math.min(28, n));
+        var n;
+        if (api && api.solutionLinesFor) n = api.solutionLinesFor(body, sheet, score);
+        else {
+          n = estimateAnswerLines(body, 28);
+          var sc = Number(score) || 0;
+          if (sc > 0) n = Math.max(n, Math.min(36, Math.round(sc * 1.25) + 1));
+          n = Math.max(2, Math.min(28, n));
+        }
+        return n;
       }
       function buildSheetFromPaperAndAnswers(plan, answerPages) {
         var subject = sheet.subjectName || "";
@@ -5530,7 +5621,7 @@ $("#btn-export-sheet").on("click", function () {
               } else {
                 segLines = [];
               }
-              var lc = segLines.length ? Math.max(1, Math.min((typeof SheetBalanceLayout !== "undefined" && SheetBalanceLayout.SOLUTION_LINES_MAX) ? SheetBalanceLayout.SOLUTION_LINES_MAX : 200, (typeof SheetBalanceLayout !== "undefined" && SheetBalanceLayout.estimateHandwritingLines) ? SheetBalanceLayout.estimateHandwritingLines(segLines, SheetBalanceLayout.charsPerHandwritingLine(sheet)) : estimateAnswerLines(segLines, 28))) : 2;
+              var lc = segLines.length ? Math.max(1, Math.min((typeof SheetBalanceLayout !== "undefined" && SheetBalanceLayout.SOLUTION_LINES_MAX) ? SheetBalanceLayout.SOLUTION_LINES_MAX : 200, (typeof SheetBalanceLayout !== "undefined" && SheetBalanceLayout.solutionLinesFor) ? SheetBalanceLayout.solutionLinesFor(segLines, sheet, Number((paperSubs[s] || {}).score) || 0) : estimateAnswerLines(segLines, 28))) : 2;
               var ps = paperSubs[s] || {};
               subs.push({ no: ps.no || ("(" + (s + 1) + ")"), lineCount: lc, score: Number(ps.score) || 0, pageBreak: false });
             }
@@ -5543,7 +5634,7 @@ $("#btn-export-sheet").on("click", function () {
             id: src.id, no: src.no, type: "主观题", qType: "解答题",
             score: Number(src.score) || Number(base.score) || 5, answer: "", knowledge: "", options: "",
             sectionTitle: title, hideSectionTitle: !title,
-            layout: "每行一题", lineCount: solutionLinesFor(ans), showLines: true,
+            layout: "每行一题", lineCount: solutionLinesFor(ans, Number(src.score) || Number(base.score) || 0), showLines: true,
             hideParentNo: false, parentNoStyle: "并行",
             subCount: subs.length, subStyle: "(1)", subs: subs, pageBreak: false
           };
@@ -5661,10 +5752,22 @@ $("#btn-export-sheet").on("click", function () {
                   var ft = footM.getBoundingClientRect();
                   if (ft.top > sheetRect.top + sheetRect.height * 0.55) limitY = Math.min(limitY, ft.top);
                 }
-                if (frameM) {
+                if (frameM && !probe._honorLineGap) {
                   var fr = frameM.getBoundingClientRect();
                   // only use frame bottom when it is a tall writing frame (not the tip strip)
                   if (fr.height > sheetRect.height * 0.45) limitY = Math.min(limitY, fr.bottom);
+                }
+                if (probe._honorLineGap) {
+                  // 手动/底稿行距下，框会随内容撑高，溢出要按固定页高和页脚判断。
+                  limitY = Math.min(limitY, sheetRect.top + (sheetEl.offsetHeight || sheetRect.height) - 4);
+                  if (footM) {
+                    var ftH = footM.getBoundingClientRect();
+                    // 页脚被内容顶下去时，仍按页面自身的下边距位置判断。
+                  var padB = parseFloat(window.getComputedStyle(sheetEl).paddingBottom) || 0;
+                  var nominalFoot = sheetRect.top + (sheetEl.offsetHeight || sheetRect.height) - padB;
+                  limitY = Math.min(limitY, nominalFoot);
+                  if (ftH.top > sheetRect.top + sheetRect.height * 0.55 && ftH.top < nominalFoot) limitY = Math.min(limitY, ftH.top);
+                  }
                 }
                 var nodes = Array.prototype.slice.call(sheetEl.querySelectorAll(
                   ".sub-part, .sub-item, .blank-item, .choice-item, .sub-lines i, .fill-blank, .fill-extra, .fill-custom, .fill-custom-line, .cn-essay-line, .handwriting-line"
@@ -5741,10 +5844,12 @@ $("#btn-export-sheet").on("click", function () {
           }
           var apiR = typeof SheetBalanceLayout !== "undefined" ? SheetBalanceLayout : null;
           var preferredCols = Math.max(1, preferred || 3);
+          var honorGap = !!sheet._honorLineGap && Number(sheet._honorGapPx != null ? sheet._honorGapPx : sheet.answerLineGap) > 0;
+          var honoredGap = honorGap ? Math.max(12, Math.min(40, Number(sheet._honorGapPx != null ? sheet._honorGapPx : sheet.answerLineGap))) : null;
           var gapOrder = [];
-          var g0 = Number(result.gapPx) || (apiR && apiR.LINE_GAP_TARGET_PX) || 29;
+          var g0 = honorGap ? honoredGap : (Number(result.gapPx) || (apiR && apiR.LINE_GAP_TARGET_PX) || 29);
           gapOrder.push(g0);
-          for (var g = 26; g >= 22; g--) if (gapOrder.indexOf(g) < 0) gapOrder.push(g);
+          if (!honorGap) for (var g = 26; g >= 22; g--) if (gapOrder.indexOf(g) < 0) gapOrder.push(g);
           var chosen = null;
           var lastFinal = null;
           for (var pagesWant = preferredCols; pagesWant <= preferredCols + 4 && !chosen; pagesWant++) {
@@ -5785,7 +5890,7 @@ $("#btn-export-sheet").on("click", function () {
                 var rTry = null;
                 if (apiR.planGlobalLayoutAtGap) {
                   // Pack by actual column capacities inside atGap
-                  rTry = apiR.planGlobalLayoutAtGap(questions, sheet, extra, apiR.LINE_GAP_MIN_PX);
+                  rTry = apiR.planGlobalLayoutAtGap(questions, sheet, extra, honorGap ? honoredGap : apiR.LINE_GAP_MIN_PX);
                 }
                 if ((!rTry || rTry.invalid) && apiR.planGlobalLayout) {
                   rTry = apiR.planGlobalLayout(questions, sheet, { preferredNonEssayPages: extra });
@@ -5793,9 +5898,14 @@ $("#btn-export-sheet").on("click", function () {
                 if (!rTry || rTry.invalid) continue;
                 applyPlanResult(rTry);
                 // Force min gap for packing density when adding pages
+                if (!honorGap) {
                 sheet.answerLineGap = apiR.LINE_GAP_MIN_PX;
                 sheet.layoutPlan.gapPx = apiR.LINE_GAP_MIN_PX;
                 sheet.layoutPlan.gapMm = Math.round((apiR.LINE_GAP_MIN_PX / apiR.PX_PER_MM) * 100) / 100;
+                } else {
+                  sheet.answerLineGap = honoredGap;
+                  sheet.layoutPlan.gapPx = honoredGap;
+                }
                 lastFinal = measureFinalPages(questions);
                 sheet.layoutPlan.pageCount = lastFinal.nonEssay;
                 if (essayY) {
@@ -5818,11 +5928,12 @@ $("#btn-export-sheet").on("click", function () {
               if (apiR) {
                 for (var more = Math.max(preferredCols + 1, (lastFinal && lastFinal.nonEssay) || preferredCols); more <= 14 && !chosen; more++) {
                   var rMore = apiR.planGlobalLayoutAtGap
-                    ? apiR.planGlobalLayoutAtGap(questions, sheet, more, apiR.LINE_GAP_MIN_PX)
+                    ? apiR.planGlobalLayoutAtGap(questions, sheet, more, honorGap ? honoredGap : apiR.LINE_GAP_MIN_PX)
                     : apiR.planGlobalLayout(questions, sheet, { preferredNonEssayPages: more });
                   if (!rMore || rMore.invalid) continue;
                   applyPlanResult(rMore);
-                  sheet.answerLineGap = rMore.gapPx || apiR.LINE_GAP_MIN_PX;
+                  sheet.answerLineGap = honorGap ? honoredGap : (rMore.gapPx || apiR.LINE_GAP_MIN_PX);
+                  if (honorGap && sheet.layoutPlan) sheet.layoutPlan.gapPx = honoredGap;
                   lastFinal = measureFinalPages(questions);
                   sheet.layoutPlan.pageCount = lastFinal.nonEssay;
                   var essayM = (questions || []).find(function (qq) { return /作文|写作/.test(qq.qType || ""); });
@@ -5896,18 +6007,181 @@ window.__yyjLastWrap = { mode: "global-dom", ok: !sheet.layoutPlan.invalid, over
       function rebalanceSheetLayout(opts) {
         opts = opts || {};
         if (!sheet || !Array.isArray(sheet.questions) || !sheet.questions.length) return null;
+        var honorGap = !!sheet._honorLineGap && Number(sheet.answerLineGap) > 0;
+        var keptGap = honorGap ? Number(sheet.answerLineGap) : null;
+        if (honorGap) sheet._honorGapPx = keptGap;
         // Do not rewrite imported finalized proofs
         if (sheet.proof && sheet.proof.kind === "final" && !opts.force) return null;
         if (sheet.importedProof && !opts.force) return null;
         var hasPairLayout = !!(sheet.layoutPlan || sheet.designerMode);
         if (!hasPairLayout && !opts.force) return null;
         var wrap = smartWrapQuestions(sheet.questions);
+        // 重新分页写回的换页标记要同步到题目表的隐藏字段，否则下一次 liveSheet 收集题目时会被旧值覆盖。
+        $("#q-table tbody tr").each(function (i) {
+          var q = sheet.questions[i];
+          if (!q) return;
+          $(this).find(".q-page-break").val(q.pageBreak ? "1" : "0");
+          if (q.qType === "解答题" && $(this).find(".q-subs").length) {
+            var stored = parseAnswerSubs($(this).find(".q-subs").val());
+            var cur = answerSubs(q);
+            if (stored.length === cur.length) {
+              stored.forEach(function (sub, si) { if (sub) sub.pageBreak = !!(cur[si] && cur[si].pageBreak); });
+              $(this).find(".q-subs").val(JSON.stringify(stored));
+            }
+          }
+        });
+        if (honorGap) {
+          // 右侧栏（底稿或手动）给出的行距优先：重新分页只调整分页，不改行距。
+          sheet.answerLineGap = keptGap;
+          if (sheet.layoutPlan && !sheet.layoutPlan.invalid) {
+            sheet.layoutPlan.gapPx = keptGap;
+            var apiH = typeof SheetBalanceLayout !== "undefined" ? SheetBalanceLayout : null;
+            if (apiH && apiH.pxToMm) sheet.layoutPlan.gapMm = Math.round(apiH.pxToMm(keptGap) * 100) / 100;
+          }
+          $("#f-answer-line-gap").val(keptGap);
+        }
         if (wrap && wrap.invalid) {
           if (typeof toast === "function") toast(wrap.warning || sheet.layoutWarning || "版面溢出，请调整后再保存/导出", "error");
         }
         return wrap;
       }
-      function guardExportOrSaveLayout() {
+      function detectLiveOverflowList() {
+        var out = [];
+        var hostLive = document.getElementById("sheet-live");
+        if (!hostLive) return out;
+        var pagesWrap = hostLive.querySelector(".asheet-pages");
+        var prevTransform = pagesWrap ? pagesWrap.style.transform : "";
+        if (pagesWrap) pagesWrap.style.transform = "none";
+        try {
+          var pagesLive = hostLive.querySelectorAll(".asheet");
+          for (var il = 0; il < pagesLive.length; il++) {
+            var pageL = pagesLive[il];
+            if (pageL.querySelector(".cn-essay")) continue;
+            var footTxt = ((pageL.querySelector(".asheet-foot-page") || {}).textContent || "");
+            var m = footTxt.match(/第(\d+)页/);
+            var pageNo = m ? Number(m[1]) : il + 1;
+            var framesL = pageL.querySelectorAll(".asheet-qframe");
+            var frameL = framesL.length ? framesL[framesL.length - 1] : pageL.querySelector(".asheet-answer");
+            var footL = pageL.querySelector(".asheet-foot");
+            var limitL = frameL ? frameL.getBoundingClientRect().bottom : (footL ? footL.getBoundingClientRect().top : pageL.getBoundingClientRect().bottom);
+            if (footL) { var ftL = footL.getBoundingClientRect(); var srL = pageL.getBoundingClientRect(); if (ftL.top > srL.top + srL.height * 0.55) limitL = Math.min(limitL, ftL.top); }
+            var nodesL = pageL.querySelectorAll(".sub-part, .sub-item, .blank-item, .choice-item, .sub-lines i");
+            var nos = [];
+            for (var jl = 0; jl < nodesL.length; jl++) {
+              var rl = nodesL[jl].getBoundingClientRect();
+              if (rl.height > 0 && rl.bottom > limitL + 0.5) {
+                var holder = nodesL[jl].closest("[data-no]");
+                var no = holder ? Number(holder.getAttribute("data-no")) : 0;
+                if (nos.indexOf(no) < 0) nos.push(no);
+              }
+            }
+            if (nos.length) out.push({ page: pageNo, nos: nos });
+          }
+        } finally {
+          if (pagesWrap) pagesWrap.style.transform = prevTransform;
+        }
+        return out;
+      }
+      function plannerOverflowList() {
+        var out = [];
+        try {
+          var host = document.createElement("div");
+          host.style.cssText = "position:fixed;left:-100000px;top:0;width:4000px;opacity:0;pointer-events:none;z-index:-1;transform:none;zoom:1;";
+          document.body.appendChild(host);
+          try {
+            var probe = sheet;
+            var pages = sheetQuestionPages(sheet.questions || [], probe);
+            applySheetPageMetrics(probe);
+            pages.forEach(function (pageQs, idx) {
+              host.innerHTML = sheetPageHtml(probe, pageQs, idx, pages.length);
+              try { fillChineseEssayPages(); } catch (e0) {}
+              var sheetEl = host.querySelector(".asheet");
+              if (!sheetEl || sheetEl.querySelector(".cn-essay")) return;
+              sheetEl.style.transform = "none";
+              sheetEl.style.zoom = "1";
+              var gap = Number(probe.answerLineGap) || Number(probe.layoutPlan && probe.layoutPlan.gapPx) || 29;
+              setPageLineGap(sheetEl, gap);
+              void sheetEl.offsetHeight;
+              var sheetRect = sheetEl.getBoundingClientRect();
+              var footM = sheetEl.querySelector(".asheet-foot");
+              var frameM = sheetEl.querySelector(".asheet-qframe") || sheetEl.querySelector(".asheet-answer") || sheetEl.querySelector(".asheet-main");
+              var limitY = sheetRect.bottom - 4;
+              if (footM) { var ft = footM.getBoundingClientRect(); if (ft.top > sheetRect.top + sheetRect.height * 0.55) limitY = Math.min(limitY, ft.top); }
+              if (frameM) { var fr = frameM.getBoundingClientRect(); if (fr.height > sheetRect.height * 0.45) limitY = Math.min(limitY, fr.bottom); }
+              var nos = [];
+              Array.prototype.forEach.call(sheetEl.querySelectorAll(".sub-part, .sub-item, .blank-item, .choice-item, .sub-lines i, .fill-blank, .fill-extra, .fill-custom, .fill-custom-line, .handwriting-line"), function (el) {
+                var r = el.getBoundingClientRect();
+                if (!(r.height > 0 && r.bottom > limitY + 1)) return;
+                var holder = el.closest("[data-no]");
+                var no = holder ? Number(holder.getAttribute("data-no")) : 0;
+                if (no > 0 && nos.indexOf(no) < 0) nos.push(no);
+              });
+              if (nos.length) out.push({ page: idx + 1, nos: nos });
+            });
+          } finally { host.remove(); }
+        } catch (e) { return []; }
+        return out;
+      }
+      function measuredOverflowList() {
+        var planned = plannerOverflowList();
+        if (planned.length) return planned;
+        var lw = window.__yyjLastWrap;
+        if (lw && Array.isArray(lw.overflow) && lw.overflow.length) {
+          var byPage = {};
+          lw.overflow.forEach(function (o) {
+            var k = String(o.page);
+            if (!byPage[k]) byPage[k] = { page: Number(o.page) + 1, nos: [] };
+            if (Number(o.no) > 0 && byPage[k].nos.indexOf(Number(o.no)) < 0) byPage[k].nos.push(Number(o.no));
+          });
+          var fromWrap = Object.keys(byPage).map(function (k) { return byPage[k]; });
+          if (fromWrap.some(function (it) { return it.nos.length; })) return fromWrap;
+        }
+        try {
+          var m = measureSheetOverflow(sheet.questions || []);
+          var byPage = {};
+          (m && m.overflow || []).forEach(function (o) {
+            var k = String(o.page);
+            if (!byPage[k]) byPage[k] = { page: Number(o.page) + 1, nos: [] };
+            if (byPage[k].nos.indexOf(Number(o.no)) < 0) byPage[k].nos.push(Number(o.no));
+          });
+          return Object.keys(byPage).map(function (k) { return byPage[k]; });
+        } catch (e) { return []; }
+      }
+      function layoutOverflowText(list) {
+        return (list || []).map(function (it) {
+          var nos = it.nos.filter(function (n) { return n > 0; });
+          return "第" + it.page + "页" + (nos.length ? "第" + nos.join("、") + "题" : "");
+        }).join("，");
+      }
+      function hideLayoutFixBar() { $("#layout-fix-bar").remove(); }
+      function showLayoutFixBar(list, retried) {
+        hideLayoutFixBar();
+        var where = layoutOverflowText(list);
+        var invalid = !!(sheet.layoutPlan && sheet.layoutPlan.invalid);
+        var stored = String(sheet.layoutWarning || "");
+        var msg = (where ? where + "的题区超出答题框" : (stored && !/减少行数/.test(stored) ? stored : "当前排版仍有题区放不下")) + "，已阻止保存/导出。" + (retried ? "已自动重新分页，仍然放不下。" : "") + (where ? "" : "未能定位到具体题目，可尝试下面的调整。");
+        var firstNo = 0;
+        (list || []).some(function (it) { return it.nos.some(function (n) { if (n > 0) { firstNo = n; return true; } return false; }); });
+        var html = '<div class="layout-fix-bar" id="layout-fix-bar" role="alert"><div class="layout-fix-msg">' + escHtml(msg) + '</div>' +
+          '<div class="layout-fix-actions">' +
+          '<button type="button" class="btn btn-pri btn-xs" id="btn-layout-rebalance">自动重新分页</button>' +
+          (firstNo ? '<button type="button" class="btn btn-default btn-xs layout-fix-open" data-no="' + firstNo + '">打开第' + firstNo + '题设置</button>' : "") +
+          (sheetCardLayout(sheet.layout) !== "三栏" ? '<button type="button" class="btn btn-default btn-xs" id="btn-layout-three">改为 A3 一面三页并重新分页</button>' : "") +
+          '<button type="button" class="btn btn-default btn-xs" id="btn-layout-fix-close">关闭</button>' +
+          '</div><div class="muted layout-fix-hint">不会减少答题行数，也不会裁切内容。' + (invalid && sheet.layoutWarning && !/减少行数/.test(sheet.layoutWarning) ? escHtml(sheet.layoutWarning) : "") + '</div></div>';
+        $("#sheet-live").before(html);
+        toast(msg, "error");
+      }
+      function tryAutoRebalanceLayout() {
+        try { liveSheet(); } catch (e0) {}
+        var before = JSON.stringify((sheet.questions || []).map(function (q) { return [q.lineCount, (q.subs || []).map(function (s) { return s.lineCount; })]; }));
+        rebalanceSheetLayout({ force: true });
+        var after = JSON.stringify((sheet.questions || []).map(function (q) { return [q.lineCount, (q.subs || []).map(function (s) { return s.lineCount; })]; }));
+        if (before !== after) window.__yyjRebalanceLineChange = { before: before, after: after };
+        $("#sheet-live").html(sheetPreviewHtml(sheet));
+        try { fitSheetSpread(); } catch (e1) {}
+      }
+      function guardExportOrSaveLayoutCore() {
         var hostLive = document.getElementById("sheet-live");
         var liveOverflow = false;
         if (hostLive) {
@@ -5967,7 +6241,357 @@ window.__yyjLastWrap = { mode: "global-dom", ok: !sheet.layoutPlan.invalid, over
         }
         return true;
       }
-function generateFromPair() {
+      function guardExportOrSaveLayout() {
+        var list = detectLiveOverflowList();
+        var invalid = !!(sheet && sheet.layoutPlan && sheet.layoutPlan.invalid);
+        if (!list.length && !invalid) {
+          var ok = guardExportOrSaveLayoutCore();
+          if (ok) hideLayoutFixBar();
+          return ok;
+        }
+        tryAutoRebalanceLayout();
+        list = detectLiveOverflowList();
+        invalid = !!(sheet && sheet.layoutPlan && sheet.layoutPlan.invalid);
+        if (!list.length && !invalid) {
+          var ok2 = guardExportOrSaveLayoutCore();
+          if (ok2) {
+            hideLayoutFixBar();
+            toast("检测到题区溢出，已自动重新分页");
+          }
+          return ok2;
+        }
+        if (!list.length) list = measuredOverflowList();
+        showLayoutFixBar(list, true);
+        return false;
+      }
+      $(document).off("click.yyjLayoutFix").on("click.yyjLayoutFix", "#btn-layout-rebalance", function () {
+        tryAutoRebalanceLayout();
+        var list = detectLiveOverflowList();
+        if (!list.length && !(sheet.layoutPlan && sheet.layoutPlan.invalid) && guardExportOrSaveLayoutCore()) { hideLayoutFixBar(); toast("已重新分页，题区已放下，可以保存或导出"); }
+        else { if (!list.length) list = measuredOverflowList(); showLayoutFixBar(list, true); }
+      }).on("click.yyjLayoutFix", "#btn-layout-three", function () {
+        sheet.paperSize = "A3";
+        sheet.layout = "三栏";
+        sheet.landscape = true;
+        $("#f-sheet-paper").val("A3");
+        $("input[name=sheetCardLayout][value='三栏']").prop("checked", true);
+        tryAutoRebalanceLayout();
+        var list = detectLiveOverflowList();
+        if (!list.length && !(sheet.layoutPlan && sheet.layoutPlan.invalid) && guardExportOrSaveLayoutCore()) { hideLayoutFixBar(); toast("已改为 A3 一面三页并重新分页，可以保存或导出"); }
+        else { if (!list.length) list = measuredOverflowList(); showLayoutFixBar(list, true); }
+      }).on("click.yyjLayoutFix", ".layout-fix-open", function () {
+        var no = Number($(this).attr("data-no"));
+        openQuestionSettingsByNo(no);
+      }).on("click.yyjLayoutFix", "#btn-layout-fix-close", function () { hideLayoutFixBar(); });
+      function generationReportKey() { return "yyj-gen-report-" + id; }
+      function buildGenerationReportHtml() {
+        var qs = sheet.questions || [];
+        if (!qs.length) return "";
+        var pages = [];
+        try { pages = sheetQuestionPages(qs, sheet) || []; } catch (e) { pages = []; }
+        var pageOf = {};
+        pages.forEach(function (pq, pi) {
+          (pq || []).forEach(function (q) {
+            var no = Number(q.no);
+            if (!pageOf[no]) pageOf[no] = [];
+            if (pageOf[no].indexOf(pi + 1) < 0) pageOf[no].push(pi + 1);
+          });
+        });
+        var counts = {};
+        qs.forEach(function (q) { var k = q.qType || q.type || "其他"; counts[k] = (counts[k] || 0) + 1; });
+        var typeText = Object.keys(counts).map(function (k) { return k + " " + counts[k] + " 题"; }).join("，");
+        var doubts = 0;
+        var rows = qs.map(function (q) {
+          var kind = q.qType || "";
+          var detail = "";
+          var doubt = "";
+          if (kind === "选择题" || kind === "判断题") {
+            detail = (q.choiceMode || "") + "，" + (q.optionCount || "") + " 个选项";
+          } else if (kind === "填空题") {
+            var parts = Array.isArray(q.fillParts) ? q.fillParts : [];
+            if (q.fillCustom && parts.length) {
+              detail = parts.map(function (p) {
+                return (p.prefix ? "「" + p.prefix + "」" : "无前缀") + " " + (Number(p.blanks) || 1) + " 空 " + (p.blankStyle === "方格" || p.blankStyle === "方块" ? "方格" : "横线");
+              }).join("；");
+              if (parts.some(function (p) { return !String(p.prefix || "").trim(); })) doubt = "有空没有前缀，请核对答案格式";
+            } else {
+              detail = (Number(q.blankCount) || 1) + " 空";
+            }
+          } else if (/作文|写作/.test(kind)) {
+            detail = (Number(q.lineCount) || 0) + " 行" + (Array.isArray(q.essayPageCols) && q.essayPageCols.length ? "，每行 " + q.essayPageCols.join("/") + " 格" : "");
+            var ps = pageOf[Number(q.no)] || [];
+            if (sheet.subjectName === "语文" && ps.length && ps[0] < 4) doubt = "作文从第 " + ps[0] + " 页开始，早于第 4 页";
+          } else {
+            var subs = Array.isArray(q.subs) ? q.subs : [];
+            if (subs.length) {
+              detail = subs.map(function (s) { return (s.no || "") + " " + (Number(s.lineCount) || 0) + " 行"; }).join("，");
+              if (subs.some(function (s) { return !(Number(s.lineCount) > 1); })) doubt = "有小题只有 1 行，请核对答案长度";
+            } else {
+              detail = (Number(q.lineCount) || 0) + " 行";
+              if (!(Number(q.lineCount) > 1)) doubt = "只有 1 行，请核对答案长度";
+            }
+          }
+          var pg = pageOf[Number(q.no)] || [];
+          var pgText = pg.length ? ("第 " + pg.join("、") + " 页" + (pg.length > 1 ? "（跨页）" : "")) : "";
+          if (doubt) doubts++;
+          return '<tr class="' + (doubt ? "gen-report-doubt" : "") + '"><td><button type="button" class="btn btn-link btn-xs gen-report-open" data-no="' + escAttr(q.no) + '">第' + escHtml(q.no) + "题</button></td><td>" + escHtml(kind) + "</td><td>" + escHtml(detail) + "</td><td>" + escHtml(pgText) + "</td><td>" + (doubt ? "⚠ " + escHtml(doubt) : "") + "</td></tr>";
+        }).join("");
+        var breaks = [];
+        pages.forEach(function (pq, pi) {
+          if (pi === 0 || !pq || !pq.length) return;
+          var first = pq[0];
+          breaks.push("第 " + (pi + 1) + " 页从第 " + first.no + " 题" + (first.pageContinued || first._continued || first.continued ? "（续）" : "") + "开始");
+        });
+        var plan = sheet.layoutPlan || {};
+        var warn = plan.invalid ? (sheet.layoutWarning || plan.warning || "版面仍有溢出") : "";
+        return '<div class="gen-report" id="gen-report">' +
+          '<div class="gen-report-head"><b>生成检查</b><span class="muted">共 ' + qs.length + " 题，" + pages.length + " 页；" + escHtml(typeText) + (doubts ? "；<span class=\"gen-report-doubt-count\">" + doubts + " 处待核对</span>" : "；未发现疑问") + '</span>' +
+          '<button type="button" class="btn btn-default btn-xs" id="btn-gen-report-toggle">收起</button><button type="button" class="btn btn-default btn-xs" id="btn-gen-report-close" title="关闭检查结果">×</button></div>' +
+          '<div class="gen-report-body">' +
+          (warn ? '<div class="gen-report-warn">' + escHtml(warn) + "</div>" : "") +
+          '<div class="gen-report-breaks">换页：' + escHtml(breaks.join("；") || "无") + "</div>" +
+          '<table class="gen-report-table"><thead><tr><th>题号</th><th>题型</th><th>行数 / 填空格式</th><th>所在页</th><th>疑问</th></tr></thead><tbody>' + rows + "</tbody></table>" +
+          '<div class="muted gen-report-hint">点击题号可打开该题设置。此面板不影响编辑。</div>' +
+          "</div></div>";
+      }
+      function showGenerationReport(force) {
+        var flag = null;
+        try { flag = sessionStorage.getItem(generationReportKey()); } catch (e) {}
+        if (!force && flag !== "1") { $("#btn-gen-report-show").toggle(flag === "0"); return; }
+        $("#gen-report").remove();
+        var html = buildGenerationReportHtml();
+        if (!html) return;
+        $("#sheet-live").before(html);
+        try { sessionStorage.setItem(generationReportKey(), "1"); } catch (e2) {}
+        $("#btn-gen-report-show").hide();
+      }
+      function styleTemplateSelectHtml(sheet) {
+        var lib = typeof window !== "undefined" ? window.SheetStyleTemplates : null;
+        var current = sheet && sheet.styleTemplateKey ? String(sheet.styleTemplateKey) : "";
+        var html = '<option value=""' + (current ? "" : " selected") + ">不套用（保持当前样式）</option>";
+        if (!lib) return html;
+        html += '<option value="shared"' + (current === "shared" ? " selected" : "") + ">" + escHtml(lib.sharedName || "学校通用外观") + "</option>";
+        var by = lib.bySubject || {};
+        Object.keys(by).forEach(function (k) {
+          html += '<option value="' + escAttr(k) + '"' + (current === k ? " selected" : "") + ">" + escHtml(k + "：" + (by[k].name || k)) + "</option>";
+        });
+        return html;
+      }
+      function syncStyleControlsFromSheet() {
+        $("#f-fill-area-style").val(fillAreaStyleValue(sheet));
+        $("#f-corner-mark").val(cornerMarkName(sheet.cornerMark));
+        $("#f-corner-count").val(cornerMarkCount(sheet));
+        $("#f-digits").val(sheet.examNoDigits || 8);
+        $("#f-red").prop("checked", !!sheet.redCard);
+        $("#f-vert").prop("checked", sheet.verticalObj !== false);
+        $("#f-ab").prop("checked", !!sheet.abPaper);
+        $("input[name=sheetColor][value='" + sheetColorName(sheet.sheetColor) + "']").prop("checked", true);
+        $("input[name=fillStyle][value='" + sheetFillStyle(sheet) + "']").prop("checked", true);
+        $("#f-choice-gap").val(choiceGapPx(sheet.choiceGap));
+        $("#f-choice-option-vgap").val(freeNum(sheet.choiceOptionVGap, 0));
+        $("#f-choice-item-gap").val(choiceItemPos(sheet.choiceItemGap));
+        $("#f-choice-item-vgap").val(freeNum(sheet.choiceItemVGap, 0));
+        $("#f-answer-line-style").val(answerLineStyle(sheet.answerLineStyle));
+        if ($("#f-answer-line-gap").length) $("#f-answer-line-gap").val(clampNum(sheet.answerLineGap, 12, 40, 18));
+        $("#btn-page-fill").toggleClass("on", sheetPageFill(sheet.pageFill)).attr("aria-pressed", sheetPageFill(sheet.pageFill) ? "true" : "false");
+        $("#f-page-gap").val(clampNum(sheet.pageGap, 0, 200, 16));
+        var axis = sheet.pageMarginAxis === "垂直" ? "垂直" : "水平";
+        $("#f-page-margin-axis").val(axis);
+        $("#f-page-margin").val(pageMarginValue(sheet, axis));
+        $("#f-sheet-paper").val(sheetPaperName(sheet.paperSize));
+        $("input[name=sheetCardLayout][value='" + sheetCardLayout(sheet.layout) + "']").prop("checked", true);
+      }
+      function applyStyleTemplateChoice(key) {
+        if (!key) { sheet.styleTemplateKey = ""; return false; }
+        var tpl = key === "shared" ? resolveSheetStyleTemplate("", "__shared__") : resolveSheetStyleTemplate(key);
+        if (key === "shared" && tpl) { tpl = { key: "shared", own: false, name: tpl.name, appearance: (window.SheetStyleTemplates || {}).shared, paper: null, essay: null }; }
+        if (!tpl || (key !== "shared" && !tpl.own)) return false;
+        applySheetStyleTemplate(sheet, tpl);
+        if (tpl.essay) { applyEssayStyleTemplate(sheet.questions, tpl); syncEssayTemplateInputs(sheet.questions); }
+        sheet.styleTemplateKey = key;
+        sheet.answerLineGapManual = false;
+        sheet._honorLineGap = true;
+        if (sheet.layoutPlan && Number(sheet.answerLineGap) > 0) sheet.layoutPlan.gapPx = Number(sheet.answerLineGap);
+        syncStyleControlsFromSheet();
+        return true;
+      }
+      function resolveSheetStyleTemplate(subjectName, templateKey) {
+        var lib = typeof window !== "undefined" ? window.SheetStyleTemplates : null;
+        if (!lib || !lib.shared) return null;
+        var key = templateKey || subjectName || "";
+        var own = lib.bySubject && Object.prototype.hasOwnProperty.call(lib.bySubject, key) ? lib.bySubject[key] : null;
+        if (own) {
+          return { key: key, own: true, name: own.name || key, appearance: own.appearance || lib.shared, paper: own.paper || null, essay: own.essay || null };
+        }
+        return { key: "shared", own: false, name: lib.sharedName || "学校通用外观", appearance: lib.shared, paper: null, essay: null };
+      }
+      function applySheetStyleTemplate(target, tpl) {
+        if (!target || !tpl || !tpl.appearance) return target;
+        var ap = tpl.appearance;
+        Object.keys(ap).forEach(function (k) {
+          var v = ap[k];
+          target[k] = Array.isArray(v) ? v.slice() : v;
+        });
+        if (tpl.paper) {
+          if (tpl.paper.paperSize) target.paperSize = tpl.paper.paperSize;
+          if (tpl.paper.layout) target.layout = tpl.paper.layout;
+          if (tpl.paper.landscape != null) target.landscape = !!tpl.paper.landscape;
+        }
+        return target;
+      }
+      function syncEssayTemplateInputs(questions) {
+        // 题目表里的隐藏字段会被 liveSheet 重新收集，模板写入的作文格子参数要同步到表里，否则会被旧值覆盖
+        $("#q-table tbody tr").each(function (i) {
+          var q = questions && questions[i];
+          if (!q || !/作文|写作/.test(q.qType || "")) return;
+          if (q.lineCount != null) $(this).find(".q-lines").val(q.lineCount);
+          if (q.itemCols != null) $(this).find(".q-item-cols").val(q.itemCols);
+          if (Array.isArray(q.essayPageCols)) $(this).find(".q-essay-page-cols").val(JSON.stringify(q.essayPageCols));
+          if (q.essayStartPage != null) $(this).find(".q-essay-start").val(q.essayStartPage);
+        });
+      }
+      function applyEssayStyleTemplate(questions, tpl) {
+        if (!tpl || !tpl.essay) return;
+        var es = tpl.essay;
+        (questions || []).forEach(function (q) {
+          if (!/作文|写作/.test(q.qType || "")) return;
+          if (Number(es.lineCount) > 0) q.lineCount = Number(es.lineCount);
+          if (Number(es.itemCols) > 0) q.itemCols = Number(es.itemCols);
+          if (Array.isArray(es.essayPageCols)) q.essayPageCols = es.essayPageCols.slice();
+          if (Number(es.essayStartPage) > 0) q.essayStartPage = Number(es.essayStartPage);
+        });
+      }
+      var STYLE_TEMPLATE_FIELDS = ["headerStyle", "examNoMode", "examNoDigits", "cornerMark", "cornerMarkCount", "pageGap", "pageMargin", "pageMarginH", "pageMarginV", "pageMarginAxis", "choiceGap", "choiceOptionVGap", "choiceItemGap", "choiceItemVGap", "answerLineGap", "answerLineStyle", "fillStyle", "sheetColor", "redCard", "verticalObj", "abPaper", "pageFill"];
+      function fillFirstSideThirdColumnWriting(questions) {
+        if (!sheet || String(sheet.subjectName || "") !== "语文") return null;
+        if (String(sheet.layout || "") !== "三栏") return null;
+        if (!Array.isArray(questions) || !questions.length) return null;
+        var targetRemain = 36;
+        var minRemain = 22;
+        function snapshot() {
+          return questions.map(function (q) {
+            return {
+              lineCount: q.lineCount,
+              extras: (q.fillParts || []).map(function (p) { return Number(p && p.extraLines) || 0; }),
+              subs: (q.subs || []).map(function (s) { return s.lineCount; })
+            };
+          });
+        }
+        function restore(snap) {
+          questions.forEach(function (q, i) {
+            q.lineCount = snap[i].lineCount;
+            (q.fillParts || []).forEach(function (p, j) { if (p) p.extraLines = snap[i].extras[j] || 0; });
+            (q.subs || []).forEach(function (s, j) { s.lineCount = snap[i].subs[j]; });
+          });
+        }
+        function measureCol3() {
+          var probe = Object.assign({}, sheet, { questions: questions });
+          var pages = sheetQuestionPages(questions, probe);
+          var host = document.createElement("div");
+          host.style.cssText = "position:fixed;left:-100000px;top:0;width:4000px;opacity:0;pointer-events:none;z-index:-1;transform:none;zoom:1;";
+          document.body.appendChild(host);
+          try {
+            applySheetPageMetrics(probe);
+            if (pages.length < 3) return null;
+            var idx = 2;
+            host.innerHTML = sheetPageHtml(probe, pages[idx], idx, pages.length);
+            var sheetEl = host.querySelector(".asheet");
+            if (!sheetEl || sheetEl.querySelector(".cn-essay")) return null;
+            sheetEl.style.transform = "none";
+            sheetEl.style.zoom = "1";
+            try { fillSheetPage(sheetEl); } catch (eFill) {}
+            var pr = sheetEl.getBoundingClientRect();
+            var frame = sheetEl.querySelector(".asheet-qframe") || sheetEl.querySelector(".asheet-answer");
+            var footEl = sheetEl.querySelector(".asheet-foot");
+            var limit = pr.bottom - 4;
+            if (footEl) {
+              var ft = footEl.getBoundingClientRect();
+              if (ft.top > pr.top + pr.height * 0.55) limit = Math.min(limit, ft.top);
+            }
+            if (frame) {
+              var fr = frame.getBoundingClientRect();
+              
+            }
+            var nodes = Array.prototype.slice.call(sheetEl.querySelectorAll(".fill-blank, .fill-extra, .sub-lines i, .handwriting-line"));
+            var contentBottom = pr.top;
+            var overflow = false;
+            var lineH = 0;
+            nodes.forEach(function (el) {
+              var r = el.getBoundingClientRect();
+              if (r.height > 0) {
+                contentBottom = Math.max(contentBottom, r.bottom);
+                if (!lineH) lineH = r.height;
+                if (r.bottom > limit + 1) overflow = true;
+              }
+            });
+            var nos = [];
+            (pages[idx] || []).forEach(function (q) { if (q && q.no != null && nos.indexOf(Number(q.no)) < 0) nos.push(Number(q.no)); });
+            return {
+              leftover: limit - contentBottom,
+              overflow: overflow,
+              lineH: lineH || 32,
+              gap: parseFloat(getComputedStyle(sheetEl).getPropertyValue("--answer-line-gap")) || 0,
+              nos: nos,
+              pageCount: pages.length
+            };
+          } finally {
+            host.remove();
+          }
+        }
+        var before = measureCol3();
+        if (!before || before.overflow) return { before: before, added: 0 };
+        if (before.leftover <= targetRemain + 8) return { before: before, added: 0 };
+        function lastWritable() {
+          var nos = before.nos || [];
+          for (var i = nos.length - 1; i >= 0; i--) {
+            var q = null;
+            for (var qi = 0; qi < questions.length; qi++) if (Number(questions[qi].no) === nos[i]) q = questions[qi];
+            if (!q || /作文|写作/.test(q.qType || "")) continue;
+            if ((q.qType === "填空题" || q.fillCustom) && Array.isArray(q.fillParts) && q.fillParts.length) {
+              for (var p = q.fillParts.length - 1; p >= 0; p--) {
+                var part = q.fillParts[p];
+                if (part && part.blankStyle !== "方格") return { kind: "fill", q: q, part: part };
+              }
+            }
+            if (q.qType === "解答题") {
+              if (Array.isArray(q.subs) && q.subs.length) return { kind: "sub", q: q, sub: q.subs[q.subs.length - 1] };
+              return { kind: "solution", q: q };
+            }
+          }
+          return null;
+        }
+        var target = lastWritable();
+        if (!target) return { before: before, added: 0, reason: "no writable" };
+        var added = 0;
+        var guard = 0;
+        while (guard++ < 16) {
+          var cur = measureCol3();
+          if (!cur || cur.overflow) break;
+          var step = Math.max(18, cur.lineH || 32);
+          if (cur.leftover <= targetRemain) break;
+          if (cur.leftover - step < minRemain) break;
+          var snap = snapshot();
+          if (target.kind === "fill") {
+            var ex = Number(target.part.extraLines) || 0;
+            if (ex >= 12) break;
+            target.part.extraLines = ex + 1;
+          } else if (target.kind === "sub") {
+            target.sub.lineCount = (Number(target.sub.lineCount) || 0) + 1;
+          } else {
+            target.q.lineCount = (Number(target.q.lineCount) || 0) + 1;
+          }
+          var after = measureCol3();
+          var moved = !after || after.pageCount !== before.pageCount || (after.nos || []).join(",") !== (before.nos || []).join(",");
+          if (!after || after.overflow || moved || after.leftover < minRemain) {
+            restore(snap);
+            break;
+          }
+          added++;
+        }
+        var done = measureCol3();
+        return { before: before, after: done, added: added, targetNo: target.q.no, kind: target.kind };
+      }
+      function generateFromPair() {
         if (!pairState || !pairState.paper) return toast("请先通过「导入试卷和答题卡」上传试卷和答案", "error");
         if (!pairState.answer) return toast("上传试卷需要配合答案一起上传，请先上传答案", "error");
         var btn = $("#btn-generate-sheet").prop("disabled", true);
@@ -5978,18 +6602,33 @@ function generateFromPair() {
           answerPages = res[1];
           var plan = SheetStudio.importPlan({ pages: paperPages }, "source");
           if (!plan.questions.length) throw new Error("没有从试卷中识别出题号");
+          var styleTpl = resolveSheetStyleTemplate(sheet.subjectName);
+          applySheetStyleTemplate(sheet, styleTpl);
+          var hasEssayHint = sheet.subjectName === "语文";
+          if (hasEssayHint) {
+            sheet.paperSize = "A3";
+            sheet.layout = "三栏";
+            sheet.landscape = true;
+          }
+          // 行数估算沿用上一版生成所用的栏宽，避免已经是一面三页时再次生成把第17-22题挤到下一页。
+          var yyjEstimateLayout = sheet.layout;
+          if (sheet.subjectName === "语文" && String(sheet.layout || "") === "三栏") sheet.layout = "两栏";
           var questions = buildSheetFromPaperAndAnswers(plan, answerPages);
+          sheet.layout = yyjEstimateLayout;
           var hasEssay = questions.some(function (q) { return /作文|写作/.test(q.qType || ""); });
           if (hasEssay && sheet.subjectName === "语文") {
             sheet.paperSize = "A3";
             sheet.layout = "三栏";
             sheet.landscape = true;
           }
+          applySheetStyleTemplate(sheet, styleTpl);
+          applyEssayStyleTemplate(questions, styleTpl);
           sheet.questions = questions;
           sheet.designerMode = true;
           var wrap = smartWrapQuestions(questions);
           if (wrap && wrap.invalid) throw new Error(wrap.warning || sheet.layoutWarning || "版面无法完整排下，已取消生成");
           window.__yyjLastWrap = wrap;
+          window.__yyjCol3Fill = fillFirstSideThirdColumnWriting(questions);
           var body = {
             revision: sheet.revision || 0,
             draftVersion: sheet.draftVersion || 0,
@@ -6009,11 +6648,17 @@ function generateFromPair() {
             layoutPlan: sheet.layoutPlan || null,
             layoutWarning: sheet.layoutWarning || ""
           };
+          if (styleTpl) {
+            STYLE_TEMPLATE_FIELDS.forEach(function (k) {
+              if (sheet[k] !== undefined) body[k] = sheet[k];
+            });
+          }
           return api("/api/sheets/" + id, { method: "PUT", body: body });
         }).then(function (r) {
           if (r && r.ok === false) throw new Error(r.message || "保存生成结果失败");
           pairState.generated = true;
           savePairState();
+          try { sessionStorage.setItem("yyj-gen-report-" + id, "1"); } catch (eRep) {}
           location.reload();
         }).catch(function (e) {
           btn.prop("disabled", false);
@@ -6030,6 +6675,19 @@ function generateFromPair() {
       });
       pairState = loadPairState();
       if (pairState) renderSourcePane();
+      showGenerationReport(false);
+      $(document).off("click.yyjGenReport").on("click.yyjGenReport", "#btn-gen-report-close", function () {
+        $("#gen-report").remove();
+        try { sessionStorage.setItem(generationReportKey(), "0"); } catch (e) {}
+      }).on("click.yyjGenReport", "#btn-gen-report-toggle", function () {
+        var body = $("#gen-report .gen-report-body");
+        var hidden = body.is(":visible");
+        body.toggle(!hidden);
+        $(this).text(hidden ? "展开" : "收起");
+      }).on("click.yyjGenReport", ".gen-report-open", function () {
+        var no = Number($(this).attr("data-no"));
+        if (!openQuestionSettingsByNo(no)) toast("没有找到第" + no + "题", "error");
+      });
       // ===== end 导入试卷和答题卡 =====
 
       window.__yyjSheet = sheet;

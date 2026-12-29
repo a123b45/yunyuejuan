@@ -1,4 +1,5 @@
 const express = require("express");
+const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { load, save, reset, uid, nowText } = require("./lib/store");
@@ -611,7 +612,32 @@ function numberedDrafts(sheet) {
   return list;
 }
 function draftSummaries(sheet) {
-  return numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "" }));
+  return numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", label: d.label || "" }));
+}
+// Default 「语文定稿」 for every 语文 sheet. Shown first; never written into the stored drafts,
+// so sheet bodies, revision and draftVersion stay untouched. The snapshot is the approved final
+// (same content as t1 草稿1 / 「语文定稿」), not the current t1 body.
+const CHINESE_FINAL_LABEL = "语文定稿";
+const CHINESE_FINAL_NO = "cn-final";
+function chineseFinalSnapshot() {
+  try {
+    const file = path.join(process.env.YYJ_DATA || path.join(__dirname, "data"), "chinese-final-draft.json");
+    const snap = JSON.parse(fs.readFileSync(file, "utf8"));
+    return snap && snap.data ? snap : null;
+  } catch (e) { return null; }
+}
+function isChineseFinalDraft(d) {
+  return !!d && String(d.label || "").trim() === CHINESE_FINAL_LABEL;
+}
+function draftsForDisplay(db, sheet) {
+  const list = numberedDrafts(sheet);
+  if (subjectName(db, sheet.subjectId) !== "语文") return list;
+  const finals = list.filter(isChineseFinalDraft);
+  const rest = list.filter(d => !isChineseFinalDraft(d));
+  if (finals.length) return finals.concat(rest);
+  const snap = chineseFinalSnapshot();
+  if (!snap) return list;
+  return [{ no: CHINESE_FINAL_NO, savedAt: snap.savedAt || "", label: CHINESE_FINAL_LABEL, data: snap.data, builtin: true }].concat(rest);
 }
 function draftWithPages(data) {
   return data && { ...data, fillPages: docs.pages(data.fillId), pages: docs.pages(data.background), proofPages: docs.pages(data.proof), sourcePages: docs.pages(data.source) };
@@ -625,8 +651,8 @@ app.get("/api/sheets", requireAuth, (req, res) => {
   const data = list.map((s) => ({
     ...s,
     draft:draftWithPages(s.draft),
-    drafts: numberedDrafts(s).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", data: draftWithPages(d.data) })),
-    draftList: draftSummaries(s),
+    drafts: draftsForDisplay(db, s).map(d => ({ no: d.builtin ? d.no : Number(d.no), savedAt: d.savedAt || "", label: d.label || "", data: draftWithPages(d.data) })),
+    draftList: draftsForDisplay(db, s).map(d => ({ no: d.builtin ? d.no : Number(d.no), savedAt: d.savedAt || "", label: d.label || "" })),
     fillPages: docs.pages(s.fillId), pages: docs.pages(s.background), proofPages: docs.pages(s.proof), sourcePages: docs.pages(s.source),
     locked: db.papers.some(p => p.scan && p.examId === s.examId && p.subjectId === s.subjectId),
     examName: (db.exams.find((e) => e.id === s.examId) || {}).name || "",
@@ -676,14 +702,16 @@ app.put("/api/sheets/:id", requireAuth, (req, res) => {
   const linked = db.papers.filter(p => p.examId === sheet.examId && p.subjectId === sheet.subjectId);
   if (linked.some(p => p.scan))
     return res.json({ok:false, message:"已关联真实答卷，请新建考试后修改模板"});
-  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","freeOffsets","designerMode","sheetTitle","layoutPlan","layoutWarning"];
+  const fields = ["background","proof","autoFill","fillId","originalSize","landscape","source","name","smartTemplate","secretLine","paperSize","layout","isPublic","questions","examNoMode","examNoDigits","redCard","verticalObj","abPaper","sheetColor","fillStyle","headerStyle","cornerMark","cornerMarkCount","choiceGap","choiceOptionVGap","choiceItemGap","choiceItemVGap","answerLineGap","answerLineGapManual","answerLineStyle","pageGap","pageMargin","pageMarginH","pageMarginV","pageMarginAxis","pageFill","sheetDone","inserts","freeOffsets","designerMode","sheetTitle","layoutPlan","layoutWarning"];
   const changes = Object.fromEntries(fields.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
   if (b.saveDraft===true) {
     const problem = docs.validate(structuredClone({...sheet,...changes}),true);
     if (problem) return res.json({ok:false,message:problem});
-    const list = numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", data: d.data }));
+    const list = numberedDrafts(sheet).map(d => ({ no: Number(d.no), savedAt: d.savedAt || "", data: d.data, label: d.label || undefined }));
     const no = list.reduce((m, d) => Math.max(m, Number(d.no) || 0), 0) + 1;
-    list.push({ no, savedAt: nowText(), data: changes });
+    const entry = { no, savedAt: nowText(), data: changes };
+    if (b.draftLabel) entry.label = String(b.draftLabel);
+    list.push(entry);
     sheet.drafts = list;
     sheet.draft=changes;
     sheet.draftVersion=(sheet.draftVersion || 0)+1;

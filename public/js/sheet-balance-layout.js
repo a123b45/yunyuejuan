@@ -13,7 +13,7 @@
   var FILL_ITEM_GAP_MAX_MM = 6;
   var SECTION_GAP_MM = 2.8;
   var HANDWRITE_CHAR_MM = 3.4;
-  var HANDWRITE_MARGIN = 1.08;
+  var HANDWRITE_MARGIN = 1.4;
   var SOLUTION_LINES_MAX = 200; // do not silently drop necessary answer lines
 
   function mmToPx(mm) { return mm * PX_PER_MM; }
@@ -29,6 +29,31 @@
   var LINE_GAP_MIN_PX = Math.ceil(mmToPx(LINE_GAP_MIN_MM));
   var LINE_GAP_MAX_PX = Math.floor(mmToPx(LINE_GAP_MAX_MM));
   var FILL_ITEM_GAP_MAX_PX = roundPx(FILL_ITEM_GAP_MAX_MM);
+
+  /** Prefer sheet.answerLineGap when set (school template / 紧凑). */
+  function preferredGapPx(sheet) {
+    var n = Number(sheet && sheet.answerLineGap);
+    if (isFinite(n) && n > 0) return Math.max(12, Math.min(40, Math.round(n)));
+    return LINE_GAP_TARGET_PX;
+  }
+  function gapBounds(sheet) {
+    var pref = preferredGapPx(sheet);
+    var compact = !!(sheet && String(sheet.answerLineStyle || "") === "紧凑");
+    var explicit = isFinite(Number(sheet && sheet.answerLineGap)) && Number(sheet.answerLineGap) > 0;
+    if (compact || (explicit && pref < LINE_GAP_TARGET_PX)) {
+      // Keep template spacing: do not stretch up to 8–9mm just to fill leftovers.
+      return { pref: pref, min: Math.min(LINE_GAP_MIN_PX, pref), max: pref };
+    }
+    return { pref: LINE_GAP_TARGET_PX, min: LINE_GAP_MIN_PX, max: LINE_GAP_MAX_PX };
+  }
+  function clampPlanGap(gapPx, sheet) {
+    if (sheet && sheet._honorLineGap) {
+      var fixed = Number(gapPx);
+      if (isFinite(fixed) && fixed > 0) return Math.max(12, Math.min(40, fixed));
+    }
+    var b = gapBounds(sheet);
+    return clamp(gapPx, b.min, b.max, b.pref);
+  }
 
   function paperPanels(paperSize, layout) {
     var paper = String(paperSize || "A4");
@@ -124,9 +149,16 @@
     return estimateHandwritingLines(lines, charsPerLine);
   }
 
-  function solutionLinesFor(lines, sheet) {
+  function solutionLinesFor(lines, sheet, score) {
     var cpl = charsPerHandwritingLine(sheet || {});
     var n = estimateHandwritingLines(lines, cpl);
+    var sc = Number(score);
+    if (!isFinite(sc) || sc <= 0) sc = Number(sheet && sheet._lineScoreHint) || 0;
+    if (sc > 0) {
+      // Student writing needs more room than the printed answer key.
+      var floor = Math.round(sc * 1.25) + 1;
+      n = Math.max(n, Math.min(36, floor));
+    }
     return clamp(n, 2, SOLUTION_LINES_MAX, 4);
   }
 
@@ -134,7 +166,7 @@
   function isEssayQ(q) { return !!(q && /作文|写作/.test(q.qType || "")); }
 
   function estimateUnitHeight(unit, gapPx) {
-    var gap = clamp(gapPx, LINE_GAP_MIN_PX, LINE_GAP_MAX_PX, LINE_GAP_TARGET_PX);
+    var gap = Math.max(12, Math.min(40, Number(gapPx) || LINE_GAP_TARGET_PX));
     var titleH = unit.showTitle ? 28 : 0;
     var secGap = unit.firstInSection ? mmToPx(SECTION_GAP_MM) : 4;
     if (unit.kind === "choice") {
@@ -149,7 +181,7 @@
     }
     var lines = Math.max(1, Number(unit.lineCount) || 2);
     var label = unit.continued ? 22 : 0; // continued shows 题号续
-    return secGap + titleH + label + lines * gap + Math.ceil(lines * 1.2) + 16;
+    return secGap + titleH + label + lines * gap + Math.ceil(lines * 0.6) + 10;
   }
 
   function maxLinesForCap(capPx, gapPx, overheadPx) {
@@ -228,10 +260,12 @@
       var subs = (q.qType === "解答题" && Array.isArray(q.subs) && q.subs.length) ? q.subs : null;
       if (q.qType === "填空题") {
         var fillN = (q.fillParts && q.fillParts.length) || (q.fillCustom && q.fillCustom.length) || Number(q.lineCount) || 1;
+        var fillExtra = 0;
+        (q.fillParts || []).forEach(function (fp) { fillExtra += Math.max(0, Number(fp && fp.extraLines) || 0); });
         units.push({
           id: "q" + q.no, kind: "fill", no: Number(q.no), qIndex: qIndex,
           showTitle: showTitle, firstInSection: showTitle,
-          parts: Math.max(1, fillN), lineCount: 1
+          parts: Math.max(1, fillN) + fillExtra, lineCount: 1
         });
         return;
       }
@@ -259,7 +293,7 @@
   /** First-column reserved height: pads + student header + choice block. */
   function firstColumnReservedPx(sheet, choiceHeightPx) {
     var pads = sheetPads(sheet);
-    var headFirst = 360; // 注意事项 + 准考证号等首栏实高（DOM 校准，偏保守）
+    var headFirst = 290; // 注意事项 + 准考证号等首栏实高（定稿可容纳选择题+两道解答题）
     return pads.padTop + pads.padBottom + headFirst + Math.max(0, choiceHeightPx || 0);
   }
 
@@ -310,9 +344,11 @@
           var left = cap - h;
           var cost = dp[p2 - 1][j] + left * left;
           if (p2 < P) {
+            // Prefer filling earlier columns (定稿第2栏应尽量排满), not balancing leftovers onto later pages.
+            cost += left * left * 4;
             var ratio = left / Math.max(1, cap);
-            if (ratio > 0.55) cost += left * left * 3.5;
-            else if (ratio > 0.35) cost += left * left * 0.8;
+            if (ratio > 0.4) cost += left * left * 3;
+            else if (ratio > 0.25) cost += left * left * 1.2;
           }
           if (cost < dp[p2][i2]) {
             dp[p2][i2] = cost;
@@ -660,15 +696,16 @@
   function planGlobalLayout(questions, sheet, options) {
     options = options || {};
     var preferred = Math.max(1, Number(options.preferredNonEssayPages) || 3);
+    var bounds = gapBounds(sheet);
     var unitsAll = buildLayoutUnits(questions);
     var choiceUnit = unitsAll[0] && unitsAll[0].kind === "choice" ? unitsAll[0] : null;
     var baseUnits = choiceUnit ? unitsAll.slice(1) : unitsAll.slice();
-    var choiceH = choiceUnit ? estimateUnitHeight(choiceUnit, LINE_GAP_TARGET_PX) : 0;
+    var choiceH = choiceUnit ? estimateUnitHeight(choiceUnit, bounds.pref) : 0;
 
     var warn = null;
     var invalid = null;
     var plan = null;
-    var gap = LINE_GAP_TARGET_PX;
+    var gap = bounds.pref;
     var pageCount = preferred;
     var units = baseUnits;
 
@@ -691,31 +728,32 @@
       if (!packed) return null;
       return packed;
     }
-    for (var g = LINE_GAP_TARGET_PX; g >= LINE_GAP_MIN_PX; g -= 1) {
+    // Prefer template/target gap first, then ease toward min, then slightly above preferred if allowed.
+    for (var g = bounds.pref; g >= bounds.min; g -= 1) {
       var r = tryPlan(preferred, g, false);
       if (r && r.error) { invalid = r.error; break; }
       if (r) { plan = r; gap = g; pageCount = preferred; units = r.units || baseUnits; break; }
     }
     if (!plan && !invalid) {
-      for (var g2 = LINE_GAP_TARGET_PX; g2 <= LINE_GAP_MAX_PX; g2++) {
+      for (var g2 = bounds.pref; g2 <= bounds.max; g2++) {
         var r2 = tryPlan(preferred, g2, false);
         if (r2 && r2.error) { invalid = r2.error; break; }
         if (r2) { plan = r2; gap = g2; pageCount = preferred; units = r2.units || baseUnits; break; }
       }
     }
     if (!plan && !invalid) {
-      // allowSplit at preferred with min gap before adding columns
-      var rSplit = tryPlan(preferred, LINE_GAP_MIN_PX, true);
-      if (rSplit && !rSplit.error) { plan = rSplit; gap = LINE_GAP_MIN_PX; pageCount = preferred; units = rSplit.units || baseUnits; }
+      // allowSplit at preferred pages with min gap before adding columns
+      var rSplit = tryPlan(preferred, bounds.min, true);
+      if (rSplit && !rSplit.error) { plan = rSplit; gap = bounds.min; pageCount = preferred; units = rSplit.units || baseUnits; }
       else if (rSplit && rSplit.error) invalid = rSplit.error;
     }
     while (!plan && !invalid && pageCount < 16) {
       pageCount++;
-      var r3 = tryPlan(pageCount, LINE_GAP_MIN_PX, true);
+      var r3 = tryPlan(pageCount, bounds.min, true);
       if (r3 && r3.error) { invalid = r3.error; break; }
       if (r3) {
-        plan = r3; gap = LINE_GAP_MIN_PX; units = r3.units || baseUnits;
-        warn = "非作文内容在最小行距 " + LINE_GAP_MIN_MM + "mm 下需要 " + pageCount + " 栏/页，已自动增页并启用同题续页，作文起始页后移。";
+        plan = r3; gap = bounds.min; units = r3.units || baseUnits;
+        warn = "非作文内容在最小行距下需要 " + pageCount + " 栏/页，已自动增页并启用同题续页，作文起始页后移。";
         break;
       }
     }
@@ -736,19 +774,19 @@
       };
     }
 
-    // balance gap by leftover variance
-    if (!warn) {
+    // Optionally ease gap within bounds; keep template preferred gap strongly.
+    if (!warn && bounds.max > gap) {
       function leftoverVar(leftovers) {
         var vals = (leftovers || []).slice(0, pageCount);
         if (!vals.length) return 0;
         var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
         return vals.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / vals.length;
       }
-      var best = plan, bestGap = gap, bestScore = leftoverVar(plan.leftovers) + Math.abs(gap - LINE_GAP_TARGET_PX) * 8;
-      for (var g3 = gap; g3 <= LINE_GAP_MAX_PX; g3++) {
+      var best = plan, bestGap = gap, bestScore = leftoverVar(plan.leftovers) + Math.abs(gap - bounds.pref) * 20;
+      for (var g3 = gap; g3 <= bounds.max; g3++) {
         var alt = tryPlan(pageCount, g3, false);
         if (!alt || alt.error) break;
-        var score = leftoverVar(alt.leftovers) + Math.abs(g3 - LINE_GAP_TARGET_PX) * 8;
+        var score = leftoverVar(alt.leftovers) + Math.abs(g3 - bounds.pref) * 20;
         if (score < bestScore) { bestScore = score; best = alt; bestGap = g3; }
       }
       plan = best; gap = bestGap; units = best.units || units;
@@ -798,7 +836,8 @@
   }
 
   function clampAdaptGap(baseGapPx, extraPx) {
-    var base = clamp(baseGapPx, LINE_GAP_MIN_PX, LINE_GAP_MAX_PX, LINE_GAP_TARGET_PX);
+    // 底稿紧凑行距可以低于 6mm；自适应从该行距向上拉开，上限仍是 9mm。
+    var base = clamp(baseGapPx, 12, LINE_GAP_MAX_PX, LINE_GAP_TARGET_PX);
     var maxExtra = Math.max(0, LINE_GAP_MAX_PX - base);
     var extra = Math.max(0, Math.min(Number(extraPx) || 0, maxExtra));
     return { gap: base + extra, extra: extra, capped: extra < (Number(extraPx) || 0) };
@@ -806,8 +845,14 @@
 
   /** Display gap for a sheet: preserve old cards (18) unless new layoutPlan/explicit new gap. */
   function sheetDisplayLineGapPx(sheet) {
+    // 右侧栏行距优先于旧的分页计划行距。
+    if (sheet && sheet.answerLineGap !== undefined && sheet.answerLineGap !== null && sheet.answerLineGap !== "") {
+      var side = Number(sheet.answerLineGap);
+      if (isFinite(side) && side > 0) return Math.max(12, Math.min(40, side));
+    }
     if (sheet && sheet.layoutPlan && sheet.layoutPlan.gapPx) {
-      return clamp(sheet.layoutPlan.gapPx, LINE_GAP_MIN_PX, LINE_GAP_MAX_PX, LINE_GAP_TARGET_PX);
+      var gp = Number(sheet.layoutPlan.gapPx);
+      if (isFinite(gp)) return Math.max(12, Math.min(40, gp));
     }
     if (sheet && sheet.answerLineGap !== undefined && sheet.answerLineGap !== null && sheet.answerLineGap !== "") {
       var n = Number(sheet.answerLineGap);
@@ -818,7 +863,7 @@
 
   function planGlobalLayoutAtGap(questions, sheet, pageCount, gapPx, heightOverride) {
     var preferred = Math.max(1, Number(pageCount) || 3);
-    var gap = clamp(gapPx, LINE_GAP_MIN_PX, LINE_GAP_MAX_PX, LINE_GAP_TARGET_PX);
+    var gap = clampPlanGap(gapPx, sheet);
     var unitsAll = buildLayoutUnits(questions);
     var choiceUnit = unitsAll[0] && unitsAll[0].kind === "choice" ? unitsAll[0] : null;
     var baseUnits = choiceUnit ? unitsAll.slice(1) : unitsAll.slice();
@@ -874,7 +919,10 @@
     mergeAnswerSoftWraps: mergeAnswerSoftWraps,
     estimateHandwritingLines: estimateHandwritingLines,
     estimateAnswerLines: estimateAnswerLines,
+    estimateHandwritingLines: estimateHandwritingLines,
     solutionLinesFor: solutionLinesFor,
+    preferredGapPx: preferredGapPx,
+    gapBounds: gapBounds,
     buildLayoutUnits: buildLayoutUnits,
     estimateUnitHeight: estimateUnitHeight,
     pageCapacitiesPx: pageCapacitiesPx,

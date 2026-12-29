@@ -303,7 +303,7 @@
   height: var(--answer-line-gap, 18px);
 }
 .asheet .sub-item.answer .sub-lines i { height: var(--answer-line-gap, 18px); }
-.asheet:not(.has-balance-layout) .sub-item.answer .sub-lines i { height: 18px; }
+.asheet:not(.has-balance-layout) .sub-item.answer .sub-lines i { height: var(--answer-line-gap, 18px); }
 .asheet.line-compact .sub-item.answer { padding: 0; }
 .asheet.line-compact .sub-item.answer > b { display: block; margin: 2px 4px 0; font-weight: normal; }
 .asheet.line-compact .sub-item.answer .sub-first { display: flex; align-items: flex-end; gap: 4px; padding-left: 4px; }
@@ -836,3 +836,54 @@
 .asheet.has-balance-layout .asheet-answer:not(.choice-answer) > .asheet-qframe {
   flex: 1 1 auto;
 }
+
+/* 右侧栏分层：高级设置默认收起 */
+.designer-advanced { margin: 10px 0 6px; border: 1px solid #e3e6eb; border-radius: 6px; padding: 0 8px 4px; background: #fafbfc; }
+.designer-advanced > summary { cursor: pointer; font-weight: bold; padding: 7px 2px; list-style-position: inside; user-select: none; }
+.designer-advanced[open] > summary { border-bottom: 1px solid #e3e6eb; margin-bottom: 6px; }
+.designer-advanced h5 { margin-top: 8px; }
+
+/* 生成检查结果 */
+.gen-report { flex: 0 0 300px; width: 300px; max-height: 100%; overflow: auto; background: #fff; border-right: 1px solid #e3e6eb; padding: 8px; font-size: 12px; }
+.gen-report-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.gen-report-head .muted { flex: 1 1 100%; }
+.gen-report-table { width: 100%; border-collapse: collapse; }
+.gen-report-table th, .gen-report-table td { border-bottom: 1px solid #eee; padding: 3px 4px; text-align: left; vertical-align: top; }
+.gen-report-table .btn-link { padding: 0; font-size: 12px; }
+.gen-report-doubt td { background: #fff6e5; }
+.gen-report-doubt-count { color: #c26a00; }
+.gen-report-warn { color: #c0392b; margin-bottom: 4px; }
+.gen-report-breaks { margin-bottom: 6px; }
+.gen-report-hint { margin-top: 6px; }
+.layout-fix-bar { flex: 0 0 280px; width: 280px; align-self: flex-start; margin: 12px 0 12px 12px; background: #fff4f4; border: 1px solid #f0b4b4; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+.layout-fix-msg { color: #b02a2a; margin-bottom: 6px; }
+.layout-fix-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.layout-fix-hint { margin-top: 6px; }
+.q-fill-more, .q-subs-more { display: inline-block; margin-left: 6px; vertical-align: middle; }
+.q-fill-more > summary, .q-subs-more > summary { cursor: pointer; color: #3b6fd8; font-size: 12px; }
+.q-fill-more[open] { display: block; margin: 4px 0 0; }
+.q-subs-more { display: block; margin: 6px 0 0; }
+.q-subs-more .q-answer-subs { margin-top: 4px; }
+
+/* 填空题「更多格式」：收起时跟在填空方式后面；展开后单独一行，标签在左、字段从左对齐并成组 */
+.q-fill-part-tail { flex-wrap: wrap; justify-content: flex-start; }
+.q-fill-more { margin-left: 4px; }
+.q-fill-more > summary { text-align: left; }
+.q-fill-more[open] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1 0 100%;
+  width: 100%;
+  margin: 6px 0 0;
+  gap: 6px 10px;
+  text-align: left;
+}
+.q-fill-more[open] > summary { flex: 0 0 auto; text-align: left; }
+.q-fill-more-fields { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 12px; }
+.q-fill-more-fields .q-fill-part-scores,
+.q-fill-joiner-field,
+.q-fill-more-fields .q-fill-extra-field,
+.q-fill-more-fields .q-fill-grid-field { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.q-fill-more-fields .q-fill-part-scores > label { white-space: nowrap; }
